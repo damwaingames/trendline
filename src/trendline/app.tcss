@@ -92,6 +92,30 @@ DataTable {
     height: 1fr;
 }
 
+#report {
+    width: 25;
+    padding: 1;
+}
+
+/* One column is kept for the scrollbar, so widgets stay the same width without it. */
+#tiles {
+    width: 1fr;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    scrollbar-size-vertical: 1;
+}
+
+#tiles Grid {
+    grid-size: 3;
+    grid-rows: 8fr 7fr 7fr;
+    height: 1fr;
+    min-height: 22;
+}
+
+#tiles #weight {
+    column-span: 3;
+}
+
 #bar {
     height: 1;
     background: $panel;

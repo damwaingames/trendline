@@ -4,14 +4,18 @@ import datetime as dt
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
+from textwrap import wrap
 from typing import ClassVar, get_args
 
 from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding, BindingType
-from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.containers import Container, Grid, Horizontal, Vertical, VerticalScroll
+from textual.content import Content
 from textual.message import Message
+from textual.reactive import reactive
 from textual.screen import ModalScreen, Screen
+from textual.widget import Widget
 from textual.widgets import Button, DataTable, Footer, Input, Label, Select
 
 from trendline.describe import NUTRIENTS, describe, ends, label
@@ -27,6 +31,7 @@ from trendline.entries import (
     number_range,
     percent_range,
 )
+from trendline.graph import Cell, centre
 from trendline.profile import (
     CM_PER,
     HELP,
@@ -38,9 +43,12 @@ from trendline.profile import (
     WeightUnit,
     in_units,
 )
+from trendline.stats import Stat, read_stats
 from trendline.store import Store
 
 DAY = dt.timedelta(days=1)
+MUTED = "$text-muted"
+WIDGETS = ("weight", "tdee", "kcal", "protein_g", "fat_g", "carbs_g", "fibre_g")
 SETTINGS = {
     "weight_unit": "Weight unit",
     "measurement_unit": "Measurement unit",
@@ -431,6 +439,79 @@ class Page(Screen[None]):
         yield Label("Nothing here yet.", classes="empty")
 
 
+class Tile(Widget, can_focus=True):
+    """One stat in a box, with a heavier edge while it's selected."""
+
+    stat = reactive(Stat(""))
+
+    def render(self) -> Content:
+        left, across, right = "┏━┓" if self.has_focus else "┌─┐"
+        edge = "$text" if self.has_focus else MUTED
+        title, value = f" {self.stat.title} ", self.stat.value
+        room = self.size.width - 3 - len(title)
+        if len(value) >= room:
+            value = value.partition(" ")[0]
+        value = f" {value} " if value else ""
+        if len(value) > room:
+            value = value.removeprefix(" ")
+        fill = across * (room - len(value))
+        rows: list[list[Cell]] = [[(self.stat.note, MUTED)]]
+        wide, high = self.size.width - 4, self.size.height - 4
+        if self.stat.draw:
+            rows += self.stat.draw(wide, high)
+            letters = [" "] * wide
+            for n, day in enumerate(self.stat.days):
+                letters[centre(wide, len(self.stat.days), n)] = f"{day:%a}"[0]
+            rows.append([("".join(letters), MUTED)])
+        else:
+            rows += [[(line, "")] for line in wrap(self.stat.needs, max(1, wide))]
+        rows += [[("", "")]] * (self.size.height - 2 - len(rows))
+
+        side, bottom = ("┃", "┗━┛") if self.has_focus else ("│", "└─┘")
+        pieces: list[Cell] = [(f"{left}{across}{title}{fill}{value}{right}\n", edge)]
+        for row in rows:
+            space = " " * (wide - sum(len(text) for text, _ in row))
+            pieces += [(f"{side} ", edge), *row, (f"{space} {side}\n", edge)]
+        end = bottom[0] + across * (self.size.width - 2) + bottom[2]
+        return Content.assemble(*pieces, (end, edge))
+
+
+class Home(Page):
+    """The main stats at a glance."""
+
+    # Widgets in a row, under the large one.
+    ACROSS = 3
+    BINDINGS: ClassVar[list[BindingType]] = [
+        ("enter", "app.switch_mode('charts')", "Chart"),
+        Binding("left", "move(-1)", show=False),
+        Binding("right", "move(1)", show=False),
+        Binding("up", f"move({-ACROSS})", show=False),
+        Binding("down", f"move({ACROSS})", show=False),
+    ]
+
+    def action_move(self, by: int) -> None:
+        tiles = [*self.query(Tile)]
+        now = next((n for n, tile in enumerate(tiles) if tile.has_focus), 0)
+        new = 1 if now == 0 and by == self.ACROSS else max(0, now + by)
+        if new < len(tiles):
+            tiles[new].focus()
+
+    def contents(self) -> ComposeResult:
+        with Horizontal():
+            yield Label("Nothing here yet.", id="report")
+            with Container(id="tiles"), Grid():
+                for name in WIDGETS:
+                    yield Tile(id=name)
+
+    def on_screen_resume(self) -> None:
+        for name, stat in read_stats(self.store, dt.date.today()).items():
+            self.query_one(f"#{name}", Tile).stat = stat
+        today = dt.date.today()
+        self.query_one("#hint", Label).update(
+            f"{today:%a} {today.day} {today:%b} · last 7 days"
+        )
+
+
 class Log(Page):
     """Everything logged, newest first."""
 
@@ -496,7 +577,7 @@ class Log(Page):
         self.app.push_screen(daily_dialog(self.store, weighed, eaten, entry))
 
 
-PAGES = {"home": Page, "charts": Page, "body": Page, "plan": Page, "log": Log}
+PAGES = {"home": Home, "charts": Page, "body": Page, "plan": Page, "log": Log}
 
 
 class TrendlineApp(App[None]):

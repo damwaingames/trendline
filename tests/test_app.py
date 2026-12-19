@@ -1,28 +1,11 @@
-import asyncio
 from datetime import date, timedelta
 
 import pytest
 from textual.widgets import DataTable, Input, Label
 
-from trendline.app import TrendlineApp
 from trendline.entries import KINDS, BodyFat, Food, Measurements, WeighIn
 from trendline.profile import Profile
 from trendline.store import Store
-
-
-@pytest.fixture
-def drive(data_dir):
-    """Open the app on an 80 x 24 terminal and follow some steps."""
-
-    def drive(steps):
-        async def session():
-            with Store(data_dir) as store:
-                async with TrendlineApp(store).run_test(size=(80, 24)) as pilot:
-                    await steps(pilot)
-
-        asyncio.run(session())
-
-    return drive
 
 
 async def fill(pilot, **fields):
@@ -45,13 +28,6 @@ def test_a_new_user_is_asked_to_set_up(drive, data_dir):
     assert profile.height_cm == pytest.approx(170.18)
     assert profile.goal_weight_kg == pytest.approx(74.84, abs=0.01)
     assert (profile.protein, profile.fat_floor) == ((1.8, 1.8), 0.6)
-
-
-@pytest.fixture
-def settled(data_dir):
-    """Someone who has already set up."""
-    with Store(data_dir) as store:
-        store.save_profile(Profile(scale="Bathroom"))
 
 
 def days_ago(days):

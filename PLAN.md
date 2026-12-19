@@ -129,7 +129,7 @@ Rough layout at 80x24, with made-up numbers. Each small widget has a graph like 
   Check: drive it with Textual's test pilot: set up a new user, enter a week's backlog, then edit one day, clear one macro, and remove one of two body fat readings on the same date. Enter a DEXA and an estimate, and see `targets` use them.
 - [x] **6a. Screen bar.** Five screens and the keys to switch between them. The current list of entries moves to Log as it is. The others are empty for now.
   Check: with the test pilot, reach every screen by number key and mouse, go back with Escape, and log a day from each one. Typing digits in a dialog doesn't switch screens.
-- [ ] **6b. Home widgets.** The default widgets with their graphs, moving between them, and what each shows with little data. Enter opens an empty chart screen for now.
+- [x] **6b. Home widgets.** The default widgets with their graphs, moving between them, and what each shows with little data. Enter opens an empty chart screen for now.
   Check: tests for the minimum ranges, gaps on missed days, bars starting at zero, a bar over its target, and a target that changed partway through the 7 days. Screenshots at 80x24 and 120x36, with full history and with none.
 - [ ] **6c. The weekly report.** The left side of home, accepting targets, and `targets` no longer changing them midweek.
   Check: opening home when a week is due saves nothing until A is pressed. Logging a weigh-in midweek offers nothing. Changing the rate, phase, a day type or a break does, and so does a planned break starting or ending midweek. Running `targets` twice in a week with a new weigh-in between gives the same numbers. With higher days set, the report shows both amounts. Each reason for a change is shown, and a missing setting is named.

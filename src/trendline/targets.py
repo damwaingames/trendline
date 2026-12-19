@@ -86,6 +86,11 @@ def goals(profile: Profile, lean: LeanMass | None, weight_kg: float) -> list[Goa
     return found
 
 
+def macro_weight(lean: LeanMass | None, aims: list[Goal]) -> float | None:
+    """The kg that protein and fat are worked out from, if it's known."""
+    return lean.kg if lean else aims[0].low if aims else None
+
+
 class Macros(NamedTuple):
     protein: tuple[float, float]
     fat: float
@@ -187,10 +192,7 @@ def plan_week(
     start = max(given, default=today)
     if (today - start).days >= 7 or not same_phase(start):
         start = today
-    dates = [start + dt.timedelta(days=n) for n in range(7)]
-    usual = {day: profile.usual_week.get(WEEKDAYS[day.weekday()], "") for day in dates}
-    types = {day: changed.get(day, usual[day]) for day in dates}
-    extra = {day: profile.day_types.get(name, 0) for day, name in types.items()}
+    extra = [extra for _, _, extra in week_extras(profile, start, changed)]
 
     now = history[-1]
     wanted = capped = round(now.tdee + pace(profile, now) * KCAL_PER_KG / 7)
@@ -202,9 +204,7 @@ def plan_week(
 
     working = working_calories(profile, history, eaten, today) or 0
     # The floor is for the plainest day, so the average has to sit above it.
-    floor = round(
-        (profile.calorie_floor or 0) + fmean(extra.values()) - min(extra.values())
-    )
+    floor = round((profile.calorie_floor or 0) + fmean(extra) - min(extra))
     if max(capped, working) < floor:
         kcal, limit, without = floor, "floor", max(capped, working)
     elif capped < working:
@@ -214,9 +214,48 @@ def plan_week(
     else:
         kcal, limit, without = wanted, None, wanted
 
-    plain = kcal - fmean(extra.values())
-    days = [Day(day, types[day], round(plain + extra[day])) for day in types]
-    return Week(start, kcal, limit, without, days)
+    return Week(start, kcal, limit, without, split(profile, start, kcal, changed))
+
+
+def week_extras(
+    profile: Profile, start: dt.date, changed: dict[dt.date, str]
+) -> list[tuple[dt.date, str, float]]:
+    """Each day's type and the extra calories that gives it."""
+    days = [start + dt.timedelta(days=n) for n in range(7)]
+    usual = [profile.usual_week.get(WEEKDAYS[day.weekday()], "") for day in days]
+    types = [changed.get(day, name) for day, name in zip(days, usual, strict=True)]
+    return [
+        (day, name, profile.day_types.get(name, 0))
+        for day, name in zip(days, types, strict=True)
+    ]
+
+
+def split(
+    profile: Profile, start: dt.date, kcal: int, changed: dict[dt.date, str]
+) -> list[Day]:
+    """A week's calories shared out so that they still average `kcal` a day."""
+    extras = week_extras(profile, start, changed)
+    plain = kcal - fmean(extra for _, _, extra in extras)
+    return [Day(day, name, round(plain + extra)) for day, name, extra in extras]
+
+
+def week_of(day: dt.date, given: dict[dt.date, Target]) -> dt.date | None:
+    """The week whose target applies. It carries on until another is given."""
+    return max((week for week in given if week <= day), default=None)
+
+
+def calories_on(
+    day: dt.date,
+    profile: Profile,
+    given: dict[dt.date, Target],
+    changed: dict[dt.date, str],
+) -> int | None:
+    week = week_of(day, given)
+    if week is None:
+        return None
+    start = day - dt.timedelta(days=(day - week).days % 7)
+    days = split(profile, start, given[week].kcal, changed)
+    return days[(day - start).days].kcal
 
 
 def weeks_cutting(

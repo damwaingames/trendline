@@ -43,13 +43,15 @@ from trendline.targets import (
     Week,
     goals,
     lean_mass,
+    macro_weight,
     macros,
     missing_settings,
     plan_week,
     weeks_cutting,
 )
 lazy from trendline.app import TrendlineApp
-lazy from trendline.model import KCAL_PER_KG, Estimate, estimates, formula_tdee
+lazy from trendline.model import KCAL_PER_KG, Estimate
+lazy from trendline.stats import read_trend
 
 app = typer.Typer()
 log = typer.Typer(no_args_is_help=True, help="Log a day's numbers.")
@@ -452,22 +454,20 @@ def ask_sources(readings: list[Unsourced], scale: str) -> list[BodyFat]:
     return sourced
 
 
-def read_trend(store: Store) -> tuple[list[Estimate], bool]:
-    """Each day's estimate, and whether there's anything to base a TDEE on."""
-    weights, calories = store.weights(), store.calories()
-    if not weights:
+def need_trend(store: Store) -> tuple[list[Estimate], bool]:
+    """The trend so far, or stop and ask for a weight."""
+    history, has_tdee = read_trend(store)
+    if not history:
         typer.echo("Log a weight first, with trendline log weight.", err=True)
         raise typer.Exit(1)
-    guess = formula_tdee(store.profile(), weights[min(weights)])
-    history = estimates(weights, calories, guess)
-    return history, guess is not None or bool(calories)
+    return history, has_tdee
 
 
 @app.command("trend")
 def show_trend(ctx: typer.Context) -> None:
     """Your trend weight and TDEE, from your own weigh-ins and calories."""
     with input_errors(), Store(ctx.obj) as store:
-        history, has_tdee = read_trend(store)
+        history, has_tdee = need_trend(store)
         now, unit = history[-1], store.profile().weight_unit
         typer.echo(
             f"Trend weight on {now.date}: {now.weight_kg / KG_PER[unit]:.1f} {unit}"
@@ -710,7 +710,7 @@ def show_targets(ctx: typer.Context) -> None:
             options = ", ".join(f"--{name.replace('_', '-')}" for name in missing)
             typer.echo(f"Set these first with trendline profile: {options}", err=True)
             raise typer.Exit(1)
-        history, has_tdee = read_trend(store)
+        history, has_tdee = need_trend(store)
         if not has_tdee:
             typer.echo(NEEDS_TDEE, err=True)
             raise typer.Exit(1)
@@ -725,7 +725,7 @@ def show_targets(ctx: typer.Context) -> None:
     show_week(week, now, unit)
 
     aims = goals(profile, lean, now.weight_kg)
-    per_kg = lean.kg if lean else aims[0].low if aims else None
+    per_kg = macro_weight(lean, aims)
     if per_kg:
         show_macros(profile, week, per_kg)
     if lean:
