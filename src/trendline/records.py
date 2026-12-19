@@ -15,6 +15,7 @@ class Records:
 
     # With the phase from settings, even during a break.
     profile: Profile
+    # Every list here is oldest first.
     weigh_ins: list[WeighIn]
     body_fat: list[BodyFat]
     food: list[Food]

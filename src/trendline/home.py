@@ -179,7 +179,12 @@ class Home(Page):
                 yield Grid()
 
     async def on_screen_resume(self) -> None:
-        await self.reload()
+        self.read()
+        await self.show_chosen(self.found.records.profile.widgets)
+        self.draw()
+
+    def read(self) -> None:
+        self.found = this_week(self.store.read(), dt.date.today())
 
     async def show_chosen(self, names: tuple[str, ...]) -> None:
         """Show the chosen widgets, if they aren't the ones on screen."""
@@ -193,10 +198,8 @@ class Home(Page):
             await grid.mount(*(Tile(id=name) for name in names))
         self.query(Tile).first().focus()
 
-    async def reload(self) -> None:
-        records, today = self.store.read(), dt.date.today()
-        await self.show_chosen(records.profile.widgets)
-        found = this_week(records, today)
+    def draw(self) -> None:
+        found, today = self.found, self.found.day
         self.offer, self.sections = found.offer, read_report(found)
         stats = read_stats(found, self.days)
         for tile in self.query(Tile):
@@ -219,9 +222,9 @@ class Home(Page):
         chosen = next(tile.id for tile in self.query(Tile) if tile.has_focus)
         await open_chart(self.app, chosen or "")
 
-    async def action_days(self) -> None:
+    def action_days(self) -> None:
         self.days = {7: 14, 14: 28, 28: 7}[self.days]
-        await self.reload()
+        self.draw()
 
     def action_widgets(self) -> None:
         self.app.push_screen(WidgetsDialog(self.store))
@@ -230,8 +233,9 @@ class Home(Page):
         panel = self.query_one("#report")
         panel.scroll_relative(y=pages * panel.size.height, animate=False)
 
-    async def action_accept(self) -> None:
+    def action_accept(self) -> None:
         if self.offer:
             week = self.offer
             self.store.save_target(week)
-            await self.reload()
+            self.read()
+            self.draw()
