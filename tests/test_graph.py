@@ -4,6 +4,7 @@ from trendline.graph import (
     DATA,
     TARGET,
     TARGET_ON_BAR,
+    bar_scale,
     bars,
     centre,
     line_scale,
@@ -14,6 +15,11 @@ from trendline.graph import (
 
 def drawn(rows):
     return ["".join(text for text, _ in row) for row in rows]
+
+
+def bar_rows(values, targets, width, height):
+    per = bar_scale(values, targets, height)
+    return bars(values, targets, per, width, height)
 
 
 def rows_used(rows):
@@ -41,7 +47,7 @@ def heights(rows):
 
 
 def test_bars_start_at_zero_with_gaps_for_missed_days():
-    tall = heights(bars([1000, None, 2000], [(), (), ()], 6, 4))
+    tall = heights(bar_rows([1000, None, 2000], [(), (), ()], 6, 4))
     assert tall[0::2] == [2, 0, 4]
 
 
@@ -60,7 +66,7 @@ def marks(rows):
     "width", [pytest.param(12, id="apart"), pytest.param(4, id="touching")]
 )
 def test_a_bar_shows_above_its_target_only_when_it_is_over(width):
-    rows = bars([2010, 2000, 1990, None], [(2000,)] * 4, width, 3)
+    rows = bar_rows([2010, 2000, 1990, None], [(2000,)] * 4, width, 3)
     tall, up = heights(rows), marks(rows)
     over, level, under, missed = (centre(width, 4, n) for n in range(4))
     ((target,),) = set(up.values())
@@ -72,13 +78,13 @@ def test_a_bar_shows_above_its_target_only_when_it_is_over(width):
 
 
 def test_the_last_bar_shows_the_target_it_is_over():
-    rows = bars([1700, 1700], [(2400,), (1600,)], 4, 3)
+    rows = bar_rows([1700, 1700], [(2400,), (1600,)], 4, 3)
     assert marks(rows)[3][0] < heights(rows)[2]
 
 
 def test_every_bar_is_an_odd_width_with_its_label_under_the_middle():
     for width in range(14, 61):
-        tall = heights(bars([1] * 7, [()] * 7, width, 3))
+        tall = heights(bar_rows([1] * 7, [()] * 7, width, 3))
         drawn = [column for column, height in enumerate(tall) if height]
         found = [[drawn[0]]]
         for column in drawn[1:]:
@@ -100,21 +106,36 @@ def test_a_steep_line_has_no_gaps():
 def test_a_target_is_only_marked_on_its_own_day():
     targets = [(1500,)] * 14
     targets[4] = (2400,)
-    up = marks(bars([100] * 14, targets, 14, 4))
+    up = marks(bar_rows([100] * 14, targets, 14, 4))
     assert [n for n, height in up.items() if height == max(up.values())] == [4]
 
 
-def test_days_that_share_a_bar_only_count_targets_for_logged_days():
-    targets = [(2000,), (2600,), (2000,), (2200,), (2000,), (2200,)]
-    shared = share_bars([2150, None, 1000, 2000, None, None], targets, 3)
-    assert shared == [(2150, (2000,)), (1500, (2100,)), (None, (2100,))]
+@pytest.mark.parametrize(
+    ("values", "targets", "expected"),
+    [
+        pytest.param(
+            [2150, None, 1000, 2000, None, None],
+            [(2000,), (2600,), (2000,), (2200,), (2000,), (2200,)],
+            [(2150, (2000,)), (1500, (2100,)), (None, (2100,))],
+            id="missed days",
+        ),
+        pytest.param(
+            [2800, 2600, 2800, 1900, 1900, 1900],
+            [(), (), (), (2000,), (2000,), (2000,)],
+            [(2700, ()), (1900, (2000,)), (1900, (2000,))],
+            id="days before the first target",
+        ),
+    ],
+)
+def test_a_shared_bar_only_compares_days_that_had_both(values, targets, expected):
+    assert share_bars(values, targets, 3) == expected
 
 
 @pytest.mark.parametrize(
     "most", [pytest.param(150, id="close together"), pytest.param(300, id="low down")]
 )
 def test_a_range_shows_which_side_of_each_end_a_bar_is_on(most):
-    rows = bars([most, 115, 100, 20], [(110, 120)] * 4, 4, 3)
+    rows = bar_rows([most, 115, 100, 20], [(110, 120)] * 4, 4, 3)
     tall, up = heights(rows), marks(rows)
     sides = [[tall[n] > end for end in up[n]] for n in range(4)]
     assert sides == [[True, True], [True, False], [False, False], [False, False]]

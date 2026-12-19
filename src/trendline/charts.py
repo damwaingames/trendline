@@ -2,7 +2,6 @@
 
 import datetime as dt
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
 from math import ceil, floor, log10
 from statistics import fmean
 from typing import ClassVar
@@ -15,12 +14,11 @@ from textual.widget import Widget
 from textual.widgets import Label
 
 from trendline.graph import (
-    DATA,
     MARK,
-    TARGET,
     Cell,
-    Points,
-    bar_columns,
+    bar_scale,
+    bars,
+    centre,
     days_per_bar,
     line_dots,
     line_scale,
@@ -33,12 +31,9 @@ from trendline.store import Store
 from trendline.targets import Break
 from trendline.week import this_week
 
-Targets = Sequence[tuple[float, ...]]
 # The background between the ends of a range.
 BAND = "on $primary 25%"
 BREAK = "$foreground 30%"
-# Marks a day from before there was a target, on a chart that has some.
-NO_TARGET = "○"
 # Columns kept for the values up the side.
 AXIS = 6
 
@@ -50,118 +45,6 @@ TIMES = {
     "last year": 12,
     "everything": None,
 }
-
-
-# Each character by which quarters it fills: top left 1, top right 2, then below 4, 8.
-QUARTERS = " ▘▝▀▖▌▞▛▗▚▐▜▄▙▟█"
-
-
-@dataclass(frozen=True)
-class Scale:
-    """Turns a value into rows up from the bottom of a chart."""
-
-    low: float
-    per: float
-
-    def row(self, value: float) -> int:
-        return round((value - self.low) * self.per)
-
-
-def target_scale(values: Points, targets: Targets, height: int) -> Scale:
-    """Leaves a row at each end. A small miss looks small, as it covers at least 40%."""
-    ends = [end for target in targets for end in target]
-    shown = [value for value in values if value is not None] + ends
-    if not ends:
-        return Scale(0, (height - 1) / (max(shown) or 1))
-    covers = max(max(shown) - min(shown), 0.4 * max(ends)) or 1
-    low = max(0, (max(shown) + min(shown) - covers) / 2)
-    per = (height - 3) / covers
-    return Scale(low - 1 / per, per)
-
-
-def day_slots(width: int, count: int) -> tuple[int, list[range], list[range]]:
-    """Where each day's bar and target line go, in whole columns or in halves.
-
-    The first part is how many to a column. Two days share one if there isn't room.
-    """
-    if count > width:
-        left = (2 * width - count) // 2
-        each = [range(left + n, left + n + 1) for n in range(count)]
-        return 2, each, each
-    bars = [bar_columns(width, count, n) for n in range(count)]
-    return 1, bars, [range(bar.start, bar.start + width // count) for bar in bars]
-
-
-def from_target(
-    values: Points, targets: Targets, width: int, height: int
-) -> tuple[list[list[Cell]], Scale, list[int]]:
-    """A bar for each day, from its target to its value.
-
-    So its length is how far over or under that day was. With a range, it starts from
-    the nearest end, and a day inside the range is a dot. With no targets at all, bars
-    start at zero. Also gives the scale and each bar's middle column, for the labels.
-    """
-    scale = target_scale(values, targets, height)
-    from_zero = not any(targets)
-    halves, places, spans = day_slots(width, len(values))
-    columns = [place[len(place) // 2] // halves for place in places]
-    units = 2 if halves == 2 else 8
-    # How much of each slot is filled: from the bottom, or from the top if negative.
-    filled: dict[tuple[int, int], int] = {}
-    cells: dict[tuple[int, int], Cell] = {}
-    lined: dict[tuple[int, int], int] = {}
-    dots: dict[tuple[int, int], Cell] = {}
-    days = zip(values, targets, places, spans, columns, strict=True)
-    for value, target, place, span, middle in days:
-        if from_zero:
-            target = (0,)
-        # Zero is the bottom edge, just under the first row.
-        ends = [-1] if from_zero else [scale.row(end) for end in target]
-        for row in ends:
-            for slot in span:
-                key = row, slot // halves
-                lined[key] = lined.get(key, 0) | 1 << slot % halves
-        if value is None:
-            continue
-        if not target or target[0] <= value <= target[-1]:
-            dots[scale.row(value), middle] = "•" if target else NO_TARGET, DATA
-            continue
-        over = value > target[-1]
-        row = ends[-1] + 1 if over else ends[0] - 1
-        far = value - target[-1] if over else target[0] - value
-        left = max(1, round(far * scale.per * units))
-        while left > 0:
-            for slot in place:
-                filled[row, slot] = min(left, units) * (1 if over else -1)
-            left -= units
-            row += 1 if over else -1
-
-    for (row, slot), part in filled.items():
-        column = slot // halves
-        if halves == 2:
-            quarters = 0
-            for half in (0, 1):
-                found = filled.get((row, 2 * column + half), 0)
-                top, bottom = found in (2, -1, -2), found in (1, 2, -2)
-                quarters |= (top + 4 * bottom) << half
-            cells[row, column] = QUARTERS[quarters], DATA
-        elif part in (8, -8):
-            cells[row, column] = "█", DATA
-        elif part > 0:
-            cells[row, column] = chr(0x2580 + part), DATA
-        else:
-            # No character fills from the top, so fill the rest and swap the colours.
-            cells[row, column] = chr(0x2588 + part), f"{DATA} reverse"
-    for (row, column), sides in lined.items():
-        line = "━" if halves == 1 else " ╸╺━"[sides]
-        cells[row, column] = line, TARGET
-    # In front of the lines, or a day at the end of its range would look missed.
-    cells |= dots
-    rows = [
-        [cells.get((row, column), (" ", "")) for column in range(width)]
-        for row in reversed(range(height))
-    ]
-    return rows, scale, columns
 
 
 def ticks(low: float, high: float, most: int) -> list[float]:
@@ -259,15 +142,17 @@ def line_chart(
 def food_chart(
     graph: Bars, breaks: Sequence[Break], width: int, height: int
 ) -> list[list[Cell]]:
-    each = days_per_bar(len(graph.days), 2 * width)
-    shared = share_bars(graph.values, graph.targets, 2 * width)
+    each = days_per_bar(len(graph.days), width)
+    shared = share_bars(graph.values, graph.targets, width)
     values, targets = zip(*shared, strict=True)
-    rows, scale, middles = from_target(values, targets, width, height)
-    columns = [middles[n // each] for n in range(len(graph.days))]
-    top = scale.low + (height - 1) / scale.per
+    per = bar_scale(values, targets, height - 1)
+    # A break needs somewhere to show above the bars, however tall they are.
+    top = [(" ", "")] * width
+    rows = [top, *bars(values, targets, per, width, height - 1)]
+    columns = [centre(width, len(values), n // each) for n in range(len(graph.days))]
     labelled = {
-        height - 1 - scale.row(value): f"{value:g}"
-        for value in ticks(max(0, scale.low), top, height // 3)
+        height - 1 - round(value * per) // 8: f"{value:g}"
+        for value in ticks(0, height * 8 / per, height // 3)
     }
     shade(rows, graph.days, columns, breaks)
     return with_axes(rows, labelled, date_labels(graph.days, columns, width))
@@ -311,11 +196,9 @@ class Chart(Widget):
                 chart = line_chart(graph, self.breaks, *space)
             case Bars() as graph:
                 chart = food_chart(graph, self.breaks, *space)
-                each = days_per_bar(len(graph.days), 2 * space[0])
+                each = days_per_bar(len(graph.days), space[0])
                 if each > 1:
                     note += f"   {each} days to a bar"
-                if any(text == NO_TARGET for row in chart for text, _ in row):
-                    note += f"   {NO_TARGET} no target then"
             case None:
                 chart = [[(self.stat.needs, "")]]
         title = f"{self.stat.title}  {self.stat.value}"

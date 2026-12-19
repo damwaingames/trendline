@@ -11,6 +11,7 @@ from trendline.estimate import Estimate
 from trendline.graph import (
     Cell,
     Points,
+    bar_scale,
     bars,
     centre,
     labels,
@@ -63,7 +64,8 @@ class Bars:
         shared = share_bars(self.values, self.targets, width)
         values, targets = zip(*shared, strict=True)
         columns = [centre(width, len(values), n) for n in range(len(values))]
-        rows = bars(values, targets, width, height - 1)
+        per = bar_scale(values, targets, height - 1)
+        rows = bars(values, targets, per, width, height - 1)
         return [*rows, labels(self.days, columns, width)]
 
 

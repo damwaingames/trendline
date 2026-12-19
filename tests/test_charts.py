@@ -1,10 +1,11 @@
 import re
 from datetime import date, timedelta
+from itertools import pairwise
 
 import pytest
 from factories import old_target
 
-from trendline.charts import BAND, from_target
+from trendline.charts import BAND
 from trendline.entries import Food, Measurements, WeighIn
 from trendline.profile import Profile
 from trendline.store import Store
@@ -48,45 +49,6 @@ def test_a_widget_opens_its_chart_then_keys_change_the_stat_and_time(
     drive(steps)
 
 
-QUADRANTS = " ▘▝▀▖▌▞▛▗▚▐▜▄▙▟█"
-
-
-def lengths(rows, days):
-    """How many rows each day's bar covers: above the target, or below if negative."""
-    (line,) = {n for n, row in enumerate(rows) for text, _ in row if text in "━╸╺"}
-    halves = 2 if days > len(rows[0]) else 1
-    found = [0.0] * len(rows[0]) * halves
-    for n, row in enumerate(rows):
-        for column, (text, style) in enumerate(row):
-            if n == line or text == " ":
-                continue
-            side = 1 if n < line else -1
-            if halves == 2:
-                dots = QUADRANTS.index(text)
-                for half in (0, 1):
-                    filled = bool(dots & 1 << half) + bool(dots & 4 << half)
-                    found[2 * column + half] += side * filled / 2
-            else:
-                part = (ord(text) - 0x2580) / 8
-                found[column] += side * (1 - part if "reverse" in style else part)
-    return found
-
-
-@pytest.mark.parametrize(
-    "width", [pytest.param(12, id="a column each"), pytest.param(3, id="two a column")]
-)
-def test_a_days_bar_is_as_long_as_it_was_over_or_under(width):
-    values = [2400, 2200, 1900, 1800, None, 2000]
-    rows, _, _ = from_target(values, [(2000,)] * 6, width, 19)
-    assert len(rows) == 19
-    found = lengths(rows, 6)
-    each = [found[n * len(found) // 6] for n in range(6)]
-    per = each[0] / 400
-    assert per > 0
-    expected = [per * ((value or 2000) - 2000) for value in values]
-    assert each == pytest.approx(expected, abs=0.5)
-
-
 def axis_value(pilot, mark):
     """What the side axis says for the row that has a mark."""
     rows = chart(pilot).splitlines()[2:-1]
@@ -102,22 +64,16 @@ def test_the_side_axis_matches_the_chart(drive, settled, data_dir):
         old_target(store, days_ago(20), 2000, "cutting")
         for n in range(1, 20):
             store.save(WeighIn(date=days_ago(n), weight_kg=80))
-            store.save(Food(date=days_ago(n), kcal=2000 + 100 * (n % 5)))
+            store.save(Food(date=days_ago(n), kcal=2000))
 
     async def steps(pilot):
         await pilot.press("2")
-        for mark, expected in (("•", 80), ("━", 2000)):
+        for mark, expected in (("•", 80), ("▁", 2000)):
             value, row = axis_value(pilot, mark)
             assert value == pytest.approx(expected, abs=row)
             await pilot.press("right", "right")
 
     drive(steps)
-
-
-def test_without_a_target_bars_start_at_zero():
-    rows, _, _ = from_target([1000, None, 2000], [(), (), ()], 6, 9)
-    filled = [sum(row[column][0] != " " for row in rows) for column in (0, 2, 4)]
-    assert filled == [4, 0, 8]
 
 
 def test_breaks_are_shaded_and_tdee_has_a_band(drive, settled, data_dir):
@@ -216,11 +172,29 @@ def test_everything_fits_and_the_trend_shows_over_a_long_time(drive, settled, da
     drive(steps)
 
 
-def test_a_day_at_the_edge_of_its_range_does_not_look_missed():
-    targets = [(100, 125)] * 3
-    logged, _, _ = from_target([100, 125, 160], targets, 9, 15)
-    missed, _, _ = from_target([None, None, 160], targets, 9, 15)
-    for day in (range(3), range(3, 6)):
-        assert [[row[n] for n in day] for row in logged] != [
-            [row[n] for n in day] for row in missed
-        ]
+def test_every_day_is_a_bar_from_zero_with_a_line_only_where_it_had_a_target(
+    drive, settled, data_dir
+):
+    with Store(data_dir) as store:
+        old_target(store, days_ago(7), 2000, "cutting")
+        for n in range(1, 29):
+            if n != 4:
+                store.save(Food(date=days_ago(n), kcal=1500))
+
+    async def steps(pilot):
+        await pilot.press("down", "right", "enter", "w", "w", "w", "w")
+        rows = [row[6:] for row in chart(pilot).splitlines()[2:-1]]
+        days = [n for n, text in enumerate(rows[-1]) if text == "█"]
+        apart = days[1] - days[0]
+        gaps = [after - before for before, after in pairwise(days)]
+        assert gaps == [apart] * 23 + [2 * apart] + [apart] * 2
+        assert {text for row in rows for text in row} <= set(" ▁▂▃▄▅▆▇█━")
+        lined = {
+            column
+            for row in rows
+            for column, text in enumerate(row)
+            if text in "▁━" and column in (*days, days[-4] + apart)
+        }
+        assert lined == {days[-1] - n * apart for n in range(7)}
+
+    drive(steps)

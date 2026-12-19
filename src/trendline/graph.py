@@ -95,7 +95,8 @@ def share_bars(
 ) -> list[tuple[float | None, tuple[float, ...]]]:
     """Each bar's value and target. Without a column for each day, some share one.
 
-    A shared bar is the average of its logged days, and so is its target.
+    A shared bar is the average of its logged days, and so is its target. If only some
+    of them had a target, the rest are left out, or it could look over when it wasn't.
     """
     each = days_per_bar(len(values), width)
     every = [*zip(values, targets, strict=True)]
@@ -103,15 +104,37 @@ def share_bars(
     for start in range(0, len(every), each):
         days = every[start : start + each]
         logged = [day for day in days if day[0] is not None]
-        eaten = [value for value, _ in days if value is not None]
+        logged = [day for day in logged if day[1]] or logged
+        eaten = [value for value, _ in logged if value is not None]
         marks = [target for _, target in logged or days if target]
         average = tuple(map(fmean, zip(*marks, strict=True)))
         shared.append((fmean(eaten) if eaten else None, average))
     return shared
 
 
+def bar_scale(
+    values: Points, targets: Sequence[tuple[float, ...]], height: int
+) -> float:
+    """How many eighths of a row each unit takes."""
+    most = max(value or 0 for value in values)
+    highest = max((end for target in targets for end in target), default=0)
+    per = height * 8 / (max(most, highest) or 1)
+    if highest:
+        # Put the highest target exactly on a line, leaving room above it.
+        below = max(1, min(height - 1, int(height * highest / max(most, highest))))
+        if any(len(set(target)) > 1 for target in targets):
+            # Two lines need two rows, even if that cuts off the top of a tall bar.
+            below = max(2, below)
+        per = min(per, below * 8 / highest)
+    return per
+
+
 def bars(
-    values: Points, targets: Sequence[tuple[float, ...]], width: int, height: int
+    values: Points,
+    targets: Sequence[tuple[float, ...]],
+    per: float,
+    width: int,
+    height: int,
 ) -> list[list[Cell]]:
     """A bar for each day, up from zero. A missed day leaves a gap.
 
@@ -119,16 +142,6 @@ def bars(
     near one are nudged to the side of it they belong on. A day with a range has a line
     for each end.
     """
-    most = max(value or 0 for value in values)
-    highest = max((end for target in targets for end in target), default=0)
-    per = height * 8 / most if most else 0
-    if highest:
-        # Put the highest target exactly on a line, leaving room above it.
-        below = max(1, min(height - 1, int(height * highest / max(most, highest))))
-        if any(len(set(target)) > 1 for target in targets):
-            # Two lines need two rows, even if that cuts off the top of a tall bar.
-            below = max(2, below)
-        per = min(per or float("inf"), below * 8 / highest)
     cells: dict[tuple[int, int], Cell] = {}
     for n, value in enumerate(values):
         level = round((value or 0) * per)
