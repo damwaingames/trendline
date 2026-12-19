@@ -46,6 +46,7 @@ A terminal app that turns raw weigh-ins and daily food totals into a trend weigh
 
 **Targets**
 - Calculated weekly on request: calories = TDEE adjusted for phase and rate, never below the floor. If the floor wins, say what rate it allows.
+- When cutting, if the last 4 weeks' loss is already at or above the target rate, don't set calories below what was actually averaged over those weeks, and say why. The TDEE estimate can lag, and recent results are better evidence.
 - Changes capped at 150 kcal a week, except when a break starts or ends. The cap applies to the daily average.
 - Days can differ. The user names day types (such as boxing, lifting, running, rest), gives each one extra calories or none, and sets which weekdays they fall on. A week's plan can be changed without changing the usual pattern.
 - Extra calories go to carbs. Protein and the fat floor stay the same. Other days drop so the weekly total still matches the target rate.
@@ -67,8 +68,10 @@ A terminal app that turns raw weigh-ins and daily food totals into a trend weigh
   Check: import made-up files in each format, including body fat from two sources split by date. Export, import into an empty database and get the same entries. Locally, import `data/` and compare row counts and the first and last rows.
 - [x] **3. Trend and TDEE.** The model, the formula start, and a backtest script that compares it with an 84-day regression.
   Check: on made-up data with a known TDEE, the range contains it, including with missed days, a water swing and a two-week break. Changing scale body fat changes nothing. Run the backtest on `data/` locally, and report if the regression does better.
-- [ ] **4. Goals, phases and weekly targets.** The `targets` command and break planning.
-  Check: hand-worked examples for each phase, a protein value and a protein range, a low fat floor, FFM from a DEXA, from an estimate and with neither, the calorie floor, the weekly cap, a week with higher days, one where the extras hit the floor, a break starting and ending, weeks 12 and 16 counted from a past break, and each goal type.
+- [ ] **4a. Goals, phases and weekly targets.** The `targets` command: goals, the three phases, current FFM, calories, macros, the calorie floor and the weekly cap. The same targets every day for now.
+  Check: hand-worked examples for each phase, each goal type, a protein value and a protein range, a low fat floor, FFM from a DEXA, from an estimate and with neither, the calorie floor, the weekly cap, and a cut already at its target rate that keeps its calories, next to a slower one that doesn't.
+- [ ] **4b. Breaks and day types.** Planning breaks, entering past ones, and days with extra calories.
+  Check: hand-worked examples for a week with higher days, one where the extras hit the floor, a break starting and ending, and weeks 12 and 16 counted from a past break.
 - [ ] **5. The app: setup and logging.** First-run setup, the daily and measurements dialogs, "Save and next". Also removing entries: a `log remove` command and the same in the app, including one body fat reading when a date has several. In the dialogs, clearing a field that had a value empties it. On the command line, values left out are still kept.
   Check: drive it with Textual's test pilot: set up a new user, enter a week's backlog, then edit one day, clear one macro, and remove one of two body fat readings on the same date.
 - [ ] **6. The app: views.** Trend chart, TDEE with range, targets, phase and breaks, measurements and ratios, scale accuracy report.
