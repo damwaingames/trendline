@@ -6,9 +6,19 @@ from typing import Annotated
 
 import platformdirs
 import typer
-from pydantic import ValidationError
 
-from trendline.entries import BodyFat, Entry, Food, Measurements, WeighIn
+from trendline import files
+from trendline.entries import (
+    BodyFat,
+    Entry,
+    Food,
+    Measurements,
+    WeighIn,
+    explain,
+    number,
+    percent_range,
+)
+from trendline.files import FileProblem, Unsourced
 from trendline.profile import (
     CM_PER,
     KG_PER,
@@ -26,6 +36,7 @@ app.add_typer(log, name="log")
 
 SUFFIXES = {"%": "body_fat", "p": "protein_g", "f": "fat_g", "c": "carbs_g"}
 MACROS = ("protein_g", "fat_g", "carbs_g")
+METHODS = ("scale", "dexa", "eye", "skip")
 
 DATA_DIR = platformdirs.user_data_path("trendline", appauthor=False)
 DataDir = Annotated[
@@ -54,22 +65,11 @@ def input_errors() -> Generator[None]:
     """Show rejected values and unreadable data as plain errors, not tracebacks."""
     try:
         yield
-    except NewerData as error:
+    except (NewerData, FileProblem) as error:
         typer.echo(error, err=True)
         raise typer.Exit(1) from None
-    except ValidationError as error:
-        first = error.errors()[0]
-        name = " ".join(str(part) for part in first["loc"])
-        raise typer.BadParameter(
-            f"{name}: {first['msg']}" if name else first["msg"]
-        ) from None
-
-
-def number(text: str) -> float:
-    try:
-        return float(text)
-    except ValueError:
-        raise typer.BadParameter(f"can't read {text!r} as a number") from None
+    except ValueError as error:
+        raise typer.BadParameter(explain(error)) from None
 
 
 def read_values(
@@ -146,9 +146,9 @@ def log_values(
     if eaten:
         plain.append("kcal")
         optional += MACROS
-    found = read_values(values, plain, optional)
 
     with input_errors(), Store(ctx.obj) as store:
+        found = read_values(values, plain, optional)
         profile = store.profile()
         entries: list[Entry] = []
         if weighed:
@@ -218,8 +218,8 @@ def log_measurements(ctx: typer.Context, date: Date = None) -> None:
         def read(name: str, shown: str, text: str) -> float | None:
             if text == shown:
                 return None
-            cm = number(text) * CM_PER[unit]
             with input_errors():
+                cm = number(text) * CM_PER[unit]
                 Measurements.model_validate({"date": day, name: cm})
             return cm
 
@@ -242,11 +242,6 @@ def log_measurements(ctx: typer.Context, date: Date = None) -> None:
         new = Measurements(date=day, **typed)
         store.save(new.onto(old) if old else new)
         typer.echo(f"Saved measurements for {day}")
-
-
-def percent_range(text: str) -> tuple[float, float]:
-    low, _, high = text.replace("%", "").partition("-")
-    return number(low), number(high or low)
 
 
 def centimetres(text: str) -> float:
@@ -327,3 +322,106 @@ def edit_profile(
             store.save_profile(Profile.model_validate(old.model_dump() | changes))
         for name, value in store.profile():
             typer.echo(f"{name}: {'not set' if value in (None, '') else value}")
+
+
+def choose(question: str, options: tuple[str, ...]) -> str:
+    def check(text: str) -> str:
+        if text.strip().lower() not in options:
+            raise typer.BadParameter(f"choose one of {', '.join(options)}")
+        return text.strip().lower()
+
+    return typer.prompt(f"{question} ({', '.join(options)})", value_proc=check)
+
+
+def ask_sources(readings: list[Unsourced], scale: str) -> list[BodyFat]:
+    """Ask where body fat readings came from, one run of dates at a time."""
+    typer.echo(
+        f"{len(readings)} body fat readings, {readings[0].date} to {readings[-1].date}, "
+        "don't say where they came from."
+    )
+    sourced = []
+    while readings:
+        first, last = readings[0].date, readings[-1].date
+        method = choose(f"From {first}, what were they?", METHODS)
+        device = ""
+        if method == "scale":
+            device = typer.prompt("Which scale, and which mode?", default=scale)
+
+        def until(text: str, first: dt.date = first) -> dt.date:
+            try:
+                day = dt.date.fromisoformat(text)
+            except ValueError:
+                raise typer.BadParameter("give a date like 2026-01-31") from None
+            if day < first:
+                raise typer.BadParameter(f"that's before {first}")
+            return day
+
+        end = typer.prompt("Until when?", default=str(last), value_proc=until)
+        if method != "skip":
+            sourced += [
+                BodyFat.model_validate(
+                    reading._asdict() | {"method": method, "device": device}
+                )
+                for reading in readings
+                if reading.date <= end
+            ]
+        readings = [reading for reading in readings if reading.date > end]
+    return sourced
+
+
+@app.command("import")
+def import_file(
+    ctx: typer.Context,
+    path: Annotated[Path, typer.Argument(exists=True, dir_okay=False)],
+) -> None:
+    """Add entries from a MacroFactor export, a tracker spreadsheet or a CSV file."""
+    with input_errors(), Store(ctx.obj) as store:
+        entries, unsourced = files.read(path)
+        known = {(fat.date, fat.low, fat.high) for fat in store.all(BodyFat)}
+        if unsourced := [reading for reading in unsourced if reading not in known]:
+            entries += ask_sources(unsourced, store.profile().scale)
+
+        if len({entry.key for entry in entries}) < len(entries):
+            raise FileProblem(
+                "Two body fat readings on one day would have the same source. "
+                "Nothing was saved."
+            )
+
+        added, changed = [], []
+        for entry in entries:
+            old = store.find(entry)
+            if old is None:
+                added.append(entry)
+            elif entry.onto(old) != old:
+                changed.append(entry.onto(old))
+        if changed:
+            days = sorted({str(entry.date) for entry in changed})
+            typer.echo(
+                f"{len(changed)} saved entries would change, on {', '.join(days[:5])}"
+                + (f" and {len(days) - 5} more days" if len(days) > 5 else "")
+            )
+            question = "Replace them with the file's, or keep yours?"
+            if choose(question, ("replace", "keep")) == "keep":
+                changed = []
+        store.save(*added, *changed)
+        typer.echo(
+            f"Added {len(added)}, changed {len(changed)}, "
+            f"left {len(entries) - len(added) - len(changed)} as they were."
+        )
+
+
+@app.command("export")
+def export_file(
+    ctx: typer.Context, path: Annotated[Path, typer.Argument(dir_okay=False)]
+) -> None:
+    """Write every entry to a CSV file that import can read. Settings aren't included."""
+    with input_errors(), Store(ctx.obj) as store:
+        if path.exists():
+            typer.confirm(f"{path} already exists. Overwrite it?", abort=True)
+        entries = [
+            entry
+            for kind in (WeighIn, BodyFat, Food, Measurements)
+            for entry in store.all(kind)
+        ]
+        files.write(path, entries)
+        typer.echo(f"Wrote {len(entries)} entries to {path}")

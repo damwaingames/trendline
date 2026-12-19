@@ -1,0 +1,217 @@
+"""Reading and writing entries as files. Columns are known by their headers."""
+
+import csv
+import datetime as dt
+import re
+from collections.abc import Iterable, Iterator
+from pathlib import Path
+from typing import NamedTuple
+from zipfile import BadZipFile
+
+from openpyxl import load_workbook
+from openpyxl.utils.exceptions import InvalidFileException
+
+from trendline.entries import (
+    BodyFat,
+    Entry,
+    Food,
+    Measurements,
+    WeighIn,
+    explain,
+    number,
+    percent_range,
+)
+from trendline.profile import CM_PER, KG_PER
+
+DAILY = (WeighIn, Food, Measurements)
+BODY_FAT = ("body_fat", "body_fat_method", "body_fat_device")
+AMOUNTS = [name for kind in DAILY for name in kind.model_fields if name != "date"]
+COLUMNS = ["date", *AMOUNTS, *BODY_FAT]
+
+# The only sheets read from a spreadsheet. Others repeat these or are calculated.
+SHEETS = ("Calories & Macros", "Scale Weight", "Measurements")
+ALIASES = {"calories_kcal": "kcal", "fat_percent": "body_fat"}
+CALCULATED = {
+    "waist_to_hip_ratio",
+    "waist_to_height_ratio",
+    "est_dress_size_uk",
+    "est_bra_size_uk",
+}
+UNITS = {
+    "lb": ("kg", KG_PER["lb"]),
+    "lbs": ("kg", KG_PER["lb"]),
+    "in": ("cm", CM_PER["in"]),
+}
+
+
+class FileProblem(Exception):
+    pass
+
+
+class Unsourced(NamedTuple):
+    """A body fat reading whose file doesn't say where it came from."""
+
+    date: dt.date
+    low: float
+    high: float
+
+
+class Column(NamedTuple):
+    name: str
+    factor: float = 1
+
+
+def read(path: Path) -> tuple[list[Entry], list[Unsourced]]:
+    found: dict[tuple, Entry | Unsourced] = {}
+    for where, header, rows in _tables(path):
+        try:
+            columns = [_column(str(title or "")) for title in header]
+            names = [column.name for column in columns if column and column.name]
+            if "date" not in names:
+                raise ValueError("there's no date column")
+            if len(set(names)) < len(names):
+                raise ValueError("two columns are for the same thing")
+        except ValueError as error:
+            raise FileProblem(f"{where}: {error}") from None
+        for line, row in enumerate(rows, 2):
+            try:
+                for item in _entries(columns, row):
+                    key = item.key if isinstance(item, Entry) else (item.date,)
+                    if key in found:
+                        raise ValueError(f"{item.date} is already in this file")
+                    found[key] = item
+            except ValueError as error:
+                raise FileProblem(f"{where}, row {line}: {explain(error)}") from None
+    entries = [item for item in found.values() if isinstance(item, Entry)]
+    unsourced = [item for item in found.values() if isinstance(item, Unsourced)]
+    return entries, sorted(unsourced)
+
+
+def _tables(path: Path) -> Iterator[tuple[str, list, Iterable]]:
+    """Each table in the file: what to call it, its header and its rows."""
+    if path.suffix.lower() == ".csv":
+        try:
+            with path.open(newline="", encoding="utf-8-sig") as file:
+                rows = list(csv.reader(file))
+        except (UnicodeDecodeError, csv.Error):
+            raise FileProblem(f"{path.name} isn't a CSV file in UTF-8") from None
+        tables = {path.name: rows}
+    elif path.suffix.lower() == ".xlsx":
+        try:
+            book = load_workbook(path, data_only=True)
+        except (BadZipFile, InvalidFileException, KeyError):
+            raise FileProblem(f"{path.name} isn't a spreadsheet I can read") from None
+        tables = {
+            f"{path.name}, {title}": list(book[title].values)
+            for title in SHEETS
+            if title in book.sheetnames
+        }
+        if not tables:
+            raise FileProblem(
+                f"{path.name} has none of the sheets: {', '.join(SHEETS)}"
+            )
+    else:
+        raise FileProblem(f"{path.name} isn't a .csv or .xlsx file")
+    for where, rows in tables.items():
+        if not rows:
+            raise FileProblem(f"{where} is empty")
+        yield where, list(rows[0]), rows[1:]
+
+
+def _column(title: str) -> Column | None:
+    """What a header such as 'Left Calf (in)' or 'left_calf_cm' holds."""
+    name = re.sub(r"[^a-z0-9]+", "_", title.lower()).strip("_")
+    name = ALIASES.get(name, name)
+    if not name or name in COLUMNS:
+        return Column(name)
+    if name in CALCULATED:
+        return None
+    stem, _, unit = name.rpartition("_")
+    if unit in UNITS:
+        metric, factor = UNITS[unit]
+        if f"{stem}_{metric}" in COLUMNS:
+            return Column(f"{stem}_{metric}", factor)
+    raise ValueError(f"I don't know the column {title!r}")
+
+
+def _entries(
+    columns: list[Column | None], row: Iterable
+) -> Iterator[Entry | Unsourced]:
+    cells = list(row)
+    unnamed = [
+        cell
+        for index, cell in enumerate(cells)
+        if index >= len(columns) or columns[index] == Column("")
+    ]
+    if any(_filled(cell) for cell in unnamed):
+        raise ValueError("there's a value outside the named columns")
+    values = {
+        column.name: (cell, column.factor)
+        for column, cell in zip(columns, cells, strict=False)
+        if column and _filled(cell)
+    }
+    if not values:
+        return
+    if "date" not in values:
+        raise ValueError("the date is missing")
+    day = _day(values["date"][0])
+    amounts = {
+        name: number(cell) * factor
+        for name, (cell, factor) in values.items()
+        if name in AMOUNTS
+    }
+    for kind in DAILY:
+        given = {name: amounts[name] for name in kind.model_fields if name in amounts}
+        if given:
+            yield kind.model_validate({"date": day, **given})
+
+    fat, method, device = (str(values.get(name, ("",))[0]) for name in BODY_FAT)
+    if not fat:
+        if method or device:
+            raise ValueError("there's a body fat source but no body fat")
+        return
+    reading = Unsourced(day, *percent_range(fat))
+    source = {"method": method or "scale", "device": device}
+    checked = BodyFat.model_validate(reading._asdict() | source)
+    yield checked if method or device else reading
+
+
+def _filled(cell: object) -> bool:
+    return cell is not None and str(cell).strip() != ""
+
+
+def _day(cell: object) -> dt.date:
+    if isinstance(cell, dt.datetime):
+        return cell.date()
+    try:
+        return dt.datetime.strptime(str(cell).strip(), "%Y-%m-%d").date()
+    except ValueError:
+        raise ValueError(f"{cell} isn't a date like 2026-01-31") from None
+
+
+def write(path: Path, entries: Iterable[Entry]) -> None:
+    """One row a day. A day's second body fat reading gets a row of its own."""
+    rows: dict[tuple[dt.date, int], dict[str, object]] = {}
+    readings: dict[dt.date, int] = {}
+    for entry in entries:
+        values = entry.model_dump(exclude_none=True)
+        number = 0
+        if isinstance(entry, BodyFat):
+            number = readings.get(entry.date, 0)
+            readings[entry.date] = number + 1
+            span = str(entry.low)
+            if entry.high != entry.low:
+                span += f"-{entry.high}"
+            fat = (span, entry.method, entry.device)
+            values = {"date": entry.date, **dict(zip(BODY_FAT, fat, strict=True))}
+        rows.setdefault((entry.date, number), {}).update(values)
+    if path.suffix.lower() != ".csv":
+        raise FileProblem(f"{path.name} needs to end in .csv")
+    try:
+        file = path.open("w", newline="", encoding="utf-8")
+    except OSError as error:
+        raise FileProblem(f"can't write {path}: {error.strerror}") from None
+    with file:
+        writer = csv.DictWriter(file, COLUMNS)
+        writer.writeheader()
+        writer.writerows(rows[key] for key in sorted(rows))

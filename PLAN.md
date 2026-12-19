@@ -62,7 +62,7 @@ A terminal app that turns raw weigh-ins and daily food totals into a trend weigh
 
 - [x] **1. Log from the command line.** Project setup, licence, checks, database, profile, and the `log` commands.
   Check: in an empty data folder, log each kind of entry and read it back on the right dates. A second entry for a date asks first.
-- [ ] **2. Import and export.** MacroFactor export, the CSV template, the existing tracker spreadsheet's measurements, and CSV export.
+- [x] **2. Import and export.** MacroFactor export, the CSV template, the existing tracker spreadsheet's measurements, and CSV export.
   Check: import made-up files in each format, including body fat from two sources split by date. Export, import into an empty database and get the same entries. Locally, import `data/` and compare row counts and the first and last rows.
 - [ ] **3. Trend and TDEE.** The model, the formula start, and a backtest script that compares it with an 84-day regression.
   Check: on made-up data with a known TDEE, the range contains it, including with missed days, a water swing and a two-week break. Changing scale body fat changes nothing. Run the backtest on `data/` locally, and report if the regression does better.

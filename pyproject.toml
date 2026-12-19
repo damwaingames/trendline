@@ -6,6 +6,7 @@ requires-python = ">=3.12"
 license = "AGPL-3.0-only"
 license-files = ["LICENSE"]
 dependencies = [
+    "openpyxl>=3.1.5",
     "platformdirs>=4",
     "pydantic>=2",
     "typer>=0.20",

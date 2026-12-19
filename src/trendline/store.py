@@ -72,6 +72,10 @@ class Store:
         ).fetchone()
         return type(like).model_validate(dict(row)) if row else None
 
+    def all[E: Entry](self, kind: type[E]) -> list[E]:
+        rows = self._db.execute(f"SELECT * FROM {kind.table} ORDER BY date")
+        return [kind.model_validate(dict(row)) for row in rows]
+
     def save(self, *entries: Entry) -> None:
         """Save all of the entries or none, overwriting any they match."""
         with self._db:

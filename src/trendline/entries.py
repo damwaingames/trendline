@@ -3,7 +3,35 @@
 import datetime as dt
 from typing import Annotated, ClassVar, Literal, Self
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    model_validator,
+)
+
+
+def number(text: object) -> float:
+    try:
+        return float(str(text))
+    except ValueError:
+        raise ValueError(f"can't read {str(text)!r} as a number") from None
+
+
+def percent_range(text: str) -> tuple[float, float]:
+    """Both ends of '20-25%', or the same number twice for '20%'."""
+    low, _, high = text.replace("%", "").partition("-")
+    return number(low), number(high or low)
+
+
+def explain(error: ValueError) -> str:
+    if not isinstance(error, ValidationError):
+        return str(error)
+    first = error.errors()[0]
+    name = " ".join(str(part) for part in first["loc"])
+    return f"{name}: {first['msg']}" if name else first["msg"]
 
 
 def _not_in_future(day: dt.date) -> dt.date:
@@ -26,6 +54,11 @@ class Entry(BaseModel):
     keys: ClassVar[tuple[str, ...]] = ("date",)
 
     date: Day
+
+    @property
+    def key(self) -> tuple:
+        """What makes this the same entry as another: saving replaces a match."""
+        return self.table, *(getattr(self, name) for name in self.keys)
 
     def onto(self, existing: Self) -> Self:
         """The existing entry, with this one's values replacing its own."""

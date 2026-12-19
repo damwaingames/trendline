@@ -1,0 +1,187 @@
+from datetime import date
+
+import pytest
+from factories import day, macrofactor, workbook
+
+from trendline.entries import BodyFat, Food, Measurements, WeighIn
+from trendline.store import Store
+
+KINDS = (WeighIn, BodyFat, Food, Measurements)
+
+
+def everything(folder):
+    with Store(folder) as store:
+        return [entry for kind in KINDS for entry in store.all(kind)]
+
+
+def calories(folder):
+    return [entry.kcal for entry in everything(folder) if isinstance(entry, Food)]
+
+
+def test_macrofactor_import_asks_where_body_fat_came_from(run, data_dir, tmp_path):
+    path = macrofactor(
+        tmp_path / "export.xlsx",
+        weights=[
+            [day(1), 90.0, 30.0],
+            [day(2), 89.5, None],
+            [day(3), 89.0, 31.0],
+            [day(5), 88.0, 25.0],
+        ],
+        food=[[day(1), 2400.0, 70.0, 250.0, 180.0]],
+    )
+    answers = "scale\nOld scale\n2026-01-04\neye\n\n"
+    result = run("import", path, answers=answers)
+
+    assert result.exit_code == 0, result.output
+    old = {"method": "scale", "device": "Old scale"}
+    assert everything(data_dir) == [
+        WeighIn(date=date(2026, 1, 1), weight_kg=90),
+        WeighIn(date=date(2026, 1, 2), weight_kg=89.5),
+        WeighIn(date=date(2026, 1, 3), weight_kg=89),
+        WeighIn(date=date(2026, 1, 5), weight_kg=88),
+        BodyFat(date=date(2026, 1, 1), low=30, high=30, **old),
+        BodyFat(date=date(2026, 1, 3), low=31, high=31, **old),
+        BodyFat(date=date(2026, 1, 5), low=25, high=25, method="eye"),
+        Food(date=date(2026, 1, 1), kcal=2400, protein_g=180, fat_g=70, carbs_g=250),
+    ]
+
+
+def test_importing_a_newer_export_only_asks_about_what_changed(run, data_dir, tmp_path):
+    weights = [[day(1), 90.0, 30.0]]
+    first = macrofactor(tmp_path / "1.xlsx", weights, [[day(1), 2400.0, 1, 2, 3]])
+    run("import", first, answers="scale\nMine\n\n")
+    again = run("import", first)
+    assert again.exit_code == 0, again.output
+
+    newer = macrofactor(
+        tmp_path / "2.xlsx",
+        weights,
+        [[day(1), 2000.0, 1, 2, 3], [day(2), 2100.0, 1, 2, 3]],
+    )
+    kept = run("import", newer, answers="keep\n")
+    assert kept.exit_code == 0, kept.output
+    assert calories(data_dir) == [2400, 2100]
+
+    run("import", newer, answers="replace\n")
+    assert calories(data_dir) == [2000, 2100]
+
+
+def test_tracker_import_takes_only_measurements(run, data_dir, tmp_path):
+    path = workbook(
+        tmp_path / "tracker.xlsx",
+        {
+            "Weight": [["Date", "Scale Weight (kg)", "BMI"], [day(1), 90.0, 30.0]],
+            "Measurements": [
+                ["Date", "Waist (in)", "Left Upper Arm (in)", "Waist-to-Hip Ratio"],
+                [day(1), 40.0, 15.0, 0.8],
+                [None, None, None, None],
+            ],
+            "Reference": [["Setting", "Value"], ["Height (cm)", 170]],
+        },
+    )
+    result = run("import", path)
+
+    assert result.exit_code == 0, result.output
+    (entry,) = everything(data_dir)
+    assert entry.waist_cm == pytest.approx(101.6)
+    assert entry.left_upper_arm_cm == pytest.approx(38.1)
+
+
+def test_export_then_import_gives_the_same_entries(run, data_dir, tmp_path):
+    on = date(2026, 1, 1)
+    with Store(data_dir) as store:
+        store.save(
+            WeighIn(date=on, weight_kg=200 * 0.45359237),
+            BodyFat(date=on, method="scale", device='A "smart", one', low=30, high=30),
+            BodyFat(date=on, method="eye", low=24.5, high=28),
+            Food(date=on, kcal=2400, protein_g=180),
+            Food(date=date(2026, 1, 2), kcal=0),
+            Measurements(date=date(2026, 1, 3), waist_cm=40.1 * 2.54),
+        )
+    path, other = tmp_path / "out.csv", tmp_path / "other"
+    run("export", path)
+    result = run("--data-dir", other, "import", path)
+
+    assert result.exit_code == 0, result.output
+    assert everything(other) == everything(data_dir)
+    assert len(everything(other)) == 6
+
+
+def test_csv_takes_other_units_and_asks_about_body_fat(run, data_dir, tmp_path):
+    path = tmp_path / "mine.csv"
+    text = "date,weight_lb,body_fat,waist_in,\n2026-01-01,200,24-28,40,\n"
+    path.write_text(text, encoding="utf-8-sig")
+    result = run("import", path, answers="dexa\n\n")
+
+    assert result.exit_code == 0, result.output
+    weight, fat, waist = everything(data_dir)
+    assert weight.weight_kg == pytest.approx(90.718, abs=0.001)
+    assert (fat.method, fat.low, fat.high) == ("dexa", 24, 28)
+    assert waist.waist_cm == pytest.approx(101.6)
+
+
+def test_export_asks_before_overwriting_a_file(run, tmp_path):
+    path = tmp_path / "out.csv"
+    path.write_text("precious")
+    result = run("export", path, answers="n\n")
+
+    assert result.exit_code == 1
+    assert path.read_text() == "precious"
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        pytest.param("missing/out.csv", id="folder doesn't exist"),
+        pytest.param("out.xlsx", id="a name import couldn't read"),
+    ],
+)
+def test_export_that_cannot_work_is_explained(run, tmp_path, name):
+    result = run("export", tmp_path / name)
+
+    assert isinstance(result.exception, SystemExit), result.exception
+    assert not (tmp_path / name).exists()
+
+
+def test_naming_the_same_source_twice_in_a_day_saves_nothing(run, data_dir, tmp_path):
+    path = tmp_path / "a.csv"
+    path.write_text(
+        "date,body_fat,body_fat_method,body_fat_device\n"
+        "2026-01-01,30,scale,Mine\n"
+        "2026-01-01,25,,\n"
+    )
+    result = run("import", path, answers="scale\nMine\n\n")
+
+    assert result.exit_code == 1
+    assert everything(data_dir) == []
+
+
+GOOD = "date,weight_kg\n2026-01-01,90\n"
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        pytest.param("a.csv", "date,wieght_kg\n2026-01-02,90\n", id="misspelt column"),
+        pytest.param("a.csv", GOOD + "03/01/2026,90\n", id="ambiguous date"),
+        pytest.param("a.csv", GOOD + ",91\n", id="date missing"),
+        pytest.param("a.csv", GOOD + "2026-01-02,9O\n", id="typo in a number"),
+        pytest.param("a.csv", GOOD + "2026-01-01,91\n", id="same day twice"),
+        pytest.param("a.csv", GOOD + "2026-01-02,-5\n", id="impossible value"),
+        pytest.param("a.csv", GOOD + "2026-01-02,90,5\n", id="extra value"),
+        pytest.param("a.csv", "date,\n2026-01-01,90\n", id="column with no name"),
+        pytest.param("a.csv", "weight_kg\n90\n", id="no date column"),
+        pytest.param("a.xlsx", GOOD, id="not really a spreadsheet"),
+        pytest.param("a.txt", GOOD, id="other file type"),
+    ],
+)
+def test_a_bad_file_is_explained_and_nothing_is_saved(
+    run, data_dir, tmp_path, name, text
+):
+    path = tmp_path / name
+    path.write_text(text)
+    result = run("import", path)
+
+    assert isinstance(result.exception, SystemExit), result.exception
+    assert name in result.output
+    assert everything(data_dir) == []
