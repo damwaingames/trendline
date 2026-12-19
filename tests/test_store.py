@@ -1,8 +1,12 @@
 import sqlite3
 from datetime import date
 
+from factories import week_of_targets
+from pydantic import TypeAdapter
+
 from trendline.entries import Food
 from trendline.store import MIGRATIONS, Store
+from trendline.targets import Week
 
 
 def test_food_saved_before_fibre_survives_the_update(run, data_dir):
@@ -26,3 +30,38 @@ def test_food_saved_before_fibre_survives_the_update(run, data_dir):
                 fibre_g=35,
             )
         ]
+
+
+def test_only_weeks_with_a_plan_survive_the_update(data_dir):
+    start = date(2026, 1, 8)
+    week = week_of_targets(start, 2100, "cutting")
+    plan = TypeAdapter(Week).dump_json(week).decode()
+    data_dir.mkdir()
+    old = sqlite3.connect(data_dir / "trendline.db")
+    old.executescript(f"{''.join(MIGRATIONS[:7])} PRAGMA user_version = 7;")
+    old.executemany(
+        "INSERT INTO target VALUES (?, ?, ?, ?)",
+        [("2026-01-01", 2200, "cutting", None), (str(start), 2100, "cutting", plan)],
+    )
+    old.commit()
+    old.close()
+
+    with Store(data_dir) as store:
+        assert store.targets() == {start: week}
+
+
+def test_a_day_type_stays_whole_if_removing_it_fails(run, data_dir):
+    run("days", "set", "boxing", "300", "mon")
+    run("days", "change", "2026-01-01", "boxing")
+    db = sqlite3.connect(data_dir / "trendline.db")
+    db.execute(
+        "CREATE TRIGGER full BEFORE INSERT ON profile "
+        "BEGIN SELECT RAISE(ABORT, 'disk full'); END"
+    )
+    db.close()
+
+    assert run("days", "remove", "boxing").exit_code != 0
+
+    with Store(data_dir) as store:
+        assert store.profile().day_types == {"boxing": 300}
+        assert store.changed_days() == {date(2026, 1, 1): "boxing"}

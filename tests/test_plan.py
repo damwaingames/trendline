@@ -2,7 +2,7 @@ import re
 from datetime import date, timedelta
 
 import pytest
-from factories import accept, log_loss, old_target
+from factories import accept, log_loss, save_week
 from textual.events import MouseDown, MouseUp
 from textual.widgets import OptionList
 
@@ -287,7 +287,7 @@ def test_a_past_week_shows_the_weeks_it_would_replace(drive, losing, data_dir):
     ended, before, after = days_ago(18), days_ago(12), days_ago(8)
     with Store(data_dir) as store:
         for week, kcal in ((ended, 2700), (before, 3000), (after, 2900)):
-            old_target(store, week, kcal, "cutting")
+            save_week(store, week, kcal, "cutting")
     old = targets(data_dir)
 
     async def steps(pilot):

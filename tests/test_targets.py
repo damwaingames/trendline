@@ -7,15 +7,16 @@ from factories import (
     accept,
     log_loss,
     log_readings,
-    old_target,
     reading,
+    save_week,
     steady_loss,
+    week_of_targets,
 )
 
 from trendline.entries import BodyFat, Food, WeighIn
 from trendline.profile import Profile
 from trendline.store import Store
-from trendline.targets import Target, lean_mass, plan_week
+from trendline.targets import lean_mass, plan_week
 
 
 def days_ago(days):
@@ -182,7 +183,7 @@ def given(data_dir):
     def given(phase="cutting", **kcal_by_day):
         with Store(data_dir) as store:
             for ago, kcal in kcal_by_day.items():
-                old_target(
+                save_week(
                     store, date.today() - timedelta(days=int(ago[1:])), kcal, phase
                 )
 
@@ -523,7 +524,7 @@ def test_a_past_week_matches_running_it_then(
         run("profile", "--phase", "cutting", "--rate", "0.5")
         with Store(path) as store:
             log_loss(store, end=days_ago(ago), weighed=weighed)
-            old_target(store, days_ago(ago + 7), 2600, "cutting")
+            save_week(store, days_ago(ago + 7), 2600, "cutting")
             read = days_ago(ago + (20 if method == "dexa" else 3))
             fat = BodyFat(date=read, method=method, low=30, high=30)
             store.save(fat)
@@ -578,9 +579,9 @@ def test_a_past_week_asks_before_replacing_the_weeks_it_overlaps(run, cut, data_
     ended, before, after = days_ago(8), days_ago(5), days_ago(1)
     with Store(data_dir) as store:
         log_loss(store, end=days_ago(0))
-        old_target(store, ended, 2700, "cutting")
-        old_target(store, before, 3000, "cutting")
-        old_target(store, after, 2900, "cutting")
+        save_week(store, ended, 2700, "cutting")
+        save_week(store, before, 3000, "cutting")
+        save_week(store, after, 2900, "cutting")
 
     result = run("targets", "--from", days_ago(3), answers="n\n")
     assert all(number in result.output for number in ("3000", "2900", "2850"))
@@ -622,7 +623,7 @@ def test_a_cut_that_is_much_too_fast_gets_more_calories(rate, last, expected, re
     profile = Profile(phase="cutting", rate=rate, calorie_floor=1500)
     eaten = {day.date: 2000.0 for day in history}
     given = {
-        today - timedelta(days=ago): Target(kcal, "cutting")
+        (day := today - timedelta(days=ago)): week_of_targets(day, kcal, "cutting")
         for ago, kcal in last.items()
     }
 

@@ -12,9 +12,7 @@ from trendline.targets import (
     Break,
     Goal,
     LeanMass,
-    Target,
     Week,
-    days_given,
     goals,
     lean_mass,
     macro_weight,
@@ -79,7 +77,7 @@ def this_week(store: Store, today: dt.date) -> ThisWeek:
     saved = offer = None
     week = week_of(today, given)
     if week and history:
-        saved = as_week(week, given[week], profile, history, changed)
+        saved = given[week]
     if (
         not missing
         and has_tdee
@@ -93,7 +91,7 @@ def this_week(store: Store, today: dt.date) -> ThisWeek:
     before = saved
     if saved and not offer:
         week = week_of(saved.start - dt.timedelta(days=1), given)
-        before = as_week(week, given[week], profile, history, changed) if week else None
+        before = given[week] if week else None
     readings = readings_by(store, today)
     return ThisWeek(
         today, profile, history, has_tdee, missing, readings, rest, saved, offer, before
@@ -131,31 +129,6 @@ def past_week(store: Store, start: dt.date) -> ThisWeek:
     )
 
 
-def as_week(
-    start: dt.date,
-    target: Target,
-    profile: Profile,
-    history: list[Estimate],
-    changed: dict[dt.date, str],
-) -> Week:
-    """A saved target. One from an older version is taken to fit today's settings."""
-    if target.plan:
-        return target.plan
-    by_then = [day for day in history if day.date <= start] or history[:1]
-    return Week(
-        start,
-        start,
-        target.kcal,
-        None,
-        target.kcal,
-        days_given(start, target, profile, changed),
-        target.phase or profile.phase,
-        rate_used(profile),
-        profile.calorie_floor,
-        by_then[-1],
-    )
-
-
 def outdated(week: Week, profile: Profile, changed: dict[dt.date, str]) -> bool:
     """The phase, rate, floor or day types aren't what they were."""
     days = split(profile, week.start, week.kcal, changed)
@@ -179,7 +152,7 @@ def weight_basis(found: ThisWeek, week: Week) -> tuple[LeanMass | None, list[Goa
 
 
 def per_kg_by_week(
-    found: ThisWeek, given: dict[dt.date, Target], changed: dict[dt.date, str]
+    found: ThisWeek, given: dict[dt.date, Week]
 ) -> dict[dt.date, float | None]:
     """The kg each saved week's protein and fat are worked out from, if it's known.
 
@@ -191,8 +164,7 @@ def per_kg_by_week(
     lasts = [start - dt.timedelta(days=1) for start in starts[1:]] + [found.day]
     per_kg = {}
     for start, last in zip(starts, lasts, strict=False):
-        week = as_week(start, given[start], found.profile, found.history, changed)
         readings = [fat for fat in found.readings if fat.date <= last]
         then = replace(found, day=last, readings=readings)
-        per_kg[start] = macro_weight(*weight_basis(then, week))
+        per_kg[start] = macro_weight(*weight_basis(then, given[start]))
     return per_kg

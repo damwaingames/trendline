@@ -3,7 +3,7 @@ from datetime import date, timedelta
 from itertools import pairwise
 
 import pytest
-from factories import old_target
+from factories import save_week
 
 from trendline.charts import BAND
 from trendline.entries import Food, Measurements, WeighIn
@@ -61,7 +61,7 @@ def axis_value(pilot, mark):
 
 def test_the_side_axis_matches_the_chart(drive, settled, data_dir):
     with Store(data_dir) as store:
-        old_target(store, days_ago(20), 2000, "cutting")
+        save_week(store, days_ago(20), 2000, "cutting")
         for n in range(1, 20):
             store.save(WeighIn(date=days_ago(n), weight_kg=80))
             store.save(Food(date=days_ago(n), kcal=2000))
@@ -110,7 +110,7 @@ def test_breaks_are_shaded_and_tdee_has_a_band(drive, settled, data_dir):
 
 def test_a_food_chart_sums_up_how_far_over_and_under(drive, settled, data_dir):
     with Store(data_dir) as store:
-        old_target(store, days_ago(10), 2000, "cutting")
+        save_week(store, days_ago(10), 2000, "cutting")
         eaten = {1: 2300, 2: 2100, 3: 1950, 4: 2000, 6: 2200}
         for n, kcal in eaten.items():
             store.save(Food(date=days_ago(n), kcal=kcal))
@@ -147,7 +147,7 @@ def test_measurements_are_placed_by_date(drive, data_dir):
 def test_everything_fits_and_the_trend_shows_over_a_long_time(drive, settled, data_dir):
     with Store(data_dir) as store:
         store.save_break(Break(days_ago(19), days_ago(10)))
-        old_target(store, days_ago(800), 2000, "cutting")
+        save_week(store, days_ago(800), 2000, "cutting")
         for n in range(1, 900):
             store.save(WeighIn(date=days_ago(n), weight_kg=80 + n / 100 + n % 5 / 2))
             store.save(Food(date=days_ago(n), kcal=2000 + 300 * (-1) ** n))
@@ -176,7 +176,7 @@ def test_every_day_is_a_bar_from_zero_with_a_line_only_where_it_had_a_target(
     drive, settled, data_dir
 ):
     with Store(data_dir) as store:
-        old_target(store, days_ago(7), 2000, "cutting")
+        save_week(store, days_ago(7), 2000, "cutting")
         for n in range(1, 29):
             if n != 4:
                 store.save(Food(date=days_ago(n), kcal=1500))

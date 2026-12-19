@@ -68,10 +68,7 @@ def remove_type(store: Store, name: str) -> str:
         "day_types": {k: v for k, v in profile.day_types.items() if k != name},
         "usual_week": without_type(profile, name),
     }
-    for day, used in store.changed_days().items():
-        if used == name:
-            store.change_day(day, None)
-    store.save_profile(profile.model_copy(update=changes))
+    store.remove_day_type(name, profile.model_copy(update=changes))
     return name
 
 

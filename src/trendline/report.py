@@ -11,7 +11,6 @@ from trendline.targets import (
     BREAK_OVERDUE,
     MOST_CHANGE,
     Break,
-    Target,
     Week,
     macro_weight,
     macros,
@@ -144,7 +143,7 @@ def food(found: ThisWeek) -> Section:
     return lines
 
 
-def overlaps(week: Week, given: dict[dt.date, Target]) -> list[str]:
+def overlaps(week: Week, given: dict[dt.date, Week]) -> list[str]:
     """What saving a past week does to the saved ones that share days with it."""
     last = week.start + dt.timedelta(days=6)
     found = [day for day in given if week.start <= day <= last]
@@ -160,7 +159,7 @@ def overlaps(week: Week, given: dict[dt.date, Target]) -> list[str]:
     return lines
 
 
-def past(found: ThisWeek, week: Week, given: dict[dt.date, Target]) -> str:
+def past(found: ThisWeek, week: Week, given: dict[dt.date, Week]) -> str:
     """A past week's targets, and what saving them would replace."""
     lines = [f"Week from {week.start}: {week.kcal} kcal a day"]
     if week.limit:
@@ -192,7 +191,7 @@ def rate(found: ThisWeek) -> Section:
 def rests(
     found: ThisWeek,
     breaks: list[Break],
-    given: dict[dt.date, Target],
+    given: dict[dt.date, Week],
     today: dt.date,
 ) -> Section:
     coming = found.rest

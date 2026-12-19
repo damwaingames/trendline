@@ -9,7 +9,7 @@ from pydantic import TypeAdapter
 
 from trendline.entries import KINDS, Entry, Food, WeighIn
 from trendline.profile import Profile
-from trendline.targets import Break, Target, Week
+from trendline.targets import Break, Week
 
 # Append only: a database remembers how many of these it has already run.
 MIGRATIONS = [
@@ -36,6 +36,12 @@ MIGRATIONS = [
     "ALTER TABLE target ADD COLUMN phase TEXT;",
     "CREATE TABLE changed_day (date TEXT PRIMARY KEY, type TEXT NOT NULL) STRICT;",
     "ALTER TABLE target ADD COLUMN plan TEXT;",
+    """
+    CREATE TABLE new_target (week TEXT PRIMARY KEY, plan TEXT NOT NULL) STRICT;
+    INSERT INTO new_target SELECT week, plan FROM target WHERE plan IS NOT NULL;
+    DROP TABLE target;
+    ALTER TABLE new_target RENAME TO target;
+    """,
 ]
 
 
@@ -121,16 +127,12 @@ class Store:
         found = self.all(Food)
         return {day.date: day.kcal for day in found if day.kcal is not None}
 
-    def targets(self) -> dict[dt.date, Target]:
+    def targets(self) -> dict[dt.date, Week]:
         """What was given for each week, by the week's first day."""
-        rows = self._db.execute("SELECT * FROM target ORDER BY week")
+        rows = self._db.execute("SELECT week, plan FROM target ORDER BY week")
         return {
-            dt.date.fromisoformat(row["week"]): Target(
-                row["kcal"],
-                row["phase"],
-                _plans().validate_json(row["plan"]) if row["plan"] else None,
-            )
-            for row in rows
+            dt.date.fromisoformat(week): _plans().validate_json(plan)
+            for week, plan in rows
         }
 
     def save_target(self, week: Week) -> None:
@@ -142,8 +144,8 @@ class Store:
                 [str(day) for day in (week.start, week.start + dt.timedelta(days=6))],
             )
             self._db.execute(
-                "INSERT INTO target (week, kcal, phase, plan) VALUES (?, ?, ?, ?)",
-                [week.start.isoformat(), week.kcal, week.phase, plan],
+                "INSERT INTO target (week, plan) VALUES (?, ?)",
+                [week.start.isoformat(), plan],
             )
 
     def breaks(self) -> list[Break]:
@@ -192,6 +194,12 @@ class Store:
                 self._db.execute(
                     "INSERT INTO changed_day VALUES (?, ?)", [str(day), name]
                 )
+
+    def remove_day_type(self, name: str, profile: Profile) -> None:
+        """Put dates with this type back to the usual one, and save the new settings."""
+        with self._db:
+            self._db.execute("DELETE FROM changed_day WHERE type = ?", [name])
+            self.save_profile(profile)
 
     def save(self, *entries: Entry, removing: Iterable[Entry] = ()) -> None:
         """Make all of the changes or none. Saving overwrites any match."""

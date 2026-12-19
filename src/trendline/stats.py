@@ -302,7 +302,7 @@ def day_targets(
 
 def food(store: Store, found: ThisWeek, today: dt.date, count: int) -> dict[str, Stat]:
     profile, given, changed = store.profile(), store.targets(), store.changed_days()
-    per_kg = per_kg_by_week(found, given, changed)
+    per_kg = per_kg_by_week(found, given)
 
     def targets_on(day: dt.date, kcal: int | None) -> dict[str, tuple[float, ...]]:
         week = week_of(day, given)

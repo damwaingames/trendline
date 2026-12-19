@@ -6,6 +6,8 @@ from openpyxl import Workbook
 
 from trendline.entries import BodyFat, Food, Measurements, WeighIn
 from trendline.estimate import Estimate
+from trendline.profile import Profile
+from trendline.targets import Week, rate_used, split
 from trendline.week import this_week
 
 
@@ -94,13 +96,26 @@ def reading(days, method, low, high):
     return BodyFat(date=on, method=method, low=low, high=high)
 
 
-def old_target(store, week, kcal, phase):
-    """A target as older versions saved it, without what it was worked out from."""
-    with store._db:
-        store._db.execute(
-            "INSERT INTO target (week, kcal, phase) VALUES (?, ?, ?)",
-            [str(week), kcal, phase],
-        )
+def week_of_targets(start, kcal, phase, profile=None):
+    """A week given on its first day, with nothing limiting its calories."""
+    profile = (profile or Profile()).model_copy(update={"phase": phase})
+    return Week(
+        start,
+        start,
+        kcal,
+        None,
+        kcal,
+        split(profile, start, kcal, {}),
+        phase,
+        rate_used(profile),
+        profile.calorie_floor,
+        Estimate(start, 80, 2500, 100),
+    )
+
+
+def save_week(store, start, kcal, phase):
+    """Targets given on a day, with the settings there are."""
+    store.save_target(week_of_targets(start, kcal, phase, store.profile()))
 
 
 def log_loss(store, *, end, weighed=0):

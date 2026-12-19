@@ -3,7 +3,7 @@ from datetime import date, timedelta
 from itertools import pairwise
 
 import pytest
-from factories import accept, log_loss, log_readings, old_target
+from factories import accept, log_loss, log_readings, save_week
 from textual.widgets import Input
 from textual.widgets._footer import FooterKey
 
@@ -73,7 +73,7 @@ def saved_kcal(data_dir):
 
 def test_new_targets_wait_until_they_are_accepted(drive, cutting, data_dir):
     with Store(data_dir) as store:
-        old_target(store, days_ago(7), 2000, "cutting")
+        save_week(store, days_ago(7), 2000, "cutting")
 
     async def steps(pilot):
         assert "2000 → 1937" in report(pilot)
@@ -96,8 +96,8 @@ def test_new_targets_wait_until_they_are_accepted(drive, cutting, data_dir):
 
 def test_each_day_is_marked_with_the_target_it_had(drive, settled, data_dir):
     with Store(data_dir) as store:
-        old_target(store, days_ago(10), 2400, "cutting")
-        old_target(store, days_ago(3), 2000, "cutting")
+        save_week(store, days_ago(10), 2400, "cutting")
+        save_week(store, days_ago(3), 2000, "cutting")
         store.save(*(Food(date=days_ago(n), kcal=1500) for n in range(1, 8)))
 
     async def steps(pilot):
@@ -116,7 +116,7 @@ def test_macros_have_the_targets_the_profile_gives(drive, data_dir):
     with Store(data_dir) as store:
         goal = Profile(goal_weight_kg=60, protein=(1.5, 2), fat_floor=0.5)
         store.save_profile(goal)
-        old_target(store, days_ago(6), 2000, "cutting")
+        save_week(store, days_ago(6), 2000, "cutting")
         store.save(WeighIn(date=days_ago(1), weight_kg=80))
         store.save(Food(date=days_ago(1), protein_g=100, fat_g=50, carbs_g=300))
         store.save(Food(date=days_ago(2), protein_g=120, fibre_g=25))
@@ -167,7 +167,7 @@ def test_a_day_with_extra_calories_has_a_higher_target(drive, data_dir):
         store.save_profile(
             Profile(day_types={"boxing": 1400}, usual_week={boxing: "boxing"})
         )
-        old_target(store, days_ago(11), 2000, "cutting")
+        save_week(store, days_ago(11), 2000, "cutting")
         store.save(*(Food(date=days_ago(n), kcal=1500) for n in range(1, 8)))
 
     async def steps(pilot):
@@ -326,7 +326,7 @@ def test_a_planned_break_ending_midweek_offers_new_targets(
 ):
     run("breaks", "add", days_ago(14))
     with Store(data_dir) as store:
-        old_target(store, days_ago(3), 2377, "maintenance")
+        save_week(store, days_ago(3), 2377, "maintenance")
 
     async def steps(pilot):
         assert "2377 → 1937" in report(pilot)
@@ -402,7 +402,7 @@ def test_changing_phase_and_rate_gives_only_those_reasons(
     drive, cutting, run, data_dir
 ):
     with Store(data_dir) as store:
-        old_target(store, days_ago(10), 2300, "cutting")
+        save_week(store, days_ago(10), 2300, "cutting")
         accept(store, days_ago(3))
     run("profile", "--phase", "bulking", "--rate", "0.2")
 
@@ -418,7 +418,7 @@ def test_changing_phase_and_rate_gives_only_those_reasons(
 def test_losing_much_too_fast_raises_calories_and_says_why(drive, cutting, data_dir):
     with Store(data_dir) as store:
         log_loss(store, end=days_ago(0))
-        old_target(store, days_ago(7), 2000, "cutting")
+        save_week(store, days_ago(7), 2000, "cutting")
 
     async def steps(pilot):
         assert "2000 → 21" in report(pilot)
@@ -621,7 +621,7 @@ def test_day_types_with_different_targets_have_their_own_lines(drive, data_dir):
         )
         store.save(WeighIn(date=days_ago(0), weight_kg=80))
         store.save(*(Food(date=days_ago(n), kcal=2200) for n in range(1, 8)))
-        old_target(store, days_ago(7), 2186, "cutting")
+        save_week(store, days_ago(7), 2186, "cutting")
 
     async def steps(pilot):
         up = marked(tile(pilot, "kcal"))

@@ -214,17 +214,6 @@ class Week:
         return any(day.kcal != self.kcal for day in self.ahead)
 
 
-class Target(NamedTuple):
-    """The average calories a day given for a week, and the phase it was for.
-
-    Those given by older versions have no plan.
-    """
-
-    kcal: int
-    phase: Phase | None
-    plan: Week | None = None
-
-
 def recent_results(
     profile: Profile,
     history: list[Estimate],
@@ -261,20 +250,20 @@ def plan_week(
     profile: Profile,
     history: list[Estimate],
     eaten: dict[dt.date, float],
-    given: dict[dt.date, Target],
+    given: dict[dt.date, Week],
     changed: dict[dt.date, str],
     today: dt.date,
     start: dt.date | None = None,
 ) -> Week:
     """This week's calories.
 
-    `given` is the target for each week so far. `changed` is the type of any date
+    `given` is each week saved so far. `changed` is the type of any date
     that isn't following the usual week. Without a `start`, today is in the latest
     week or starts a new one.
     """
 
     def same_phase(week: dt.date) -> bool:
-        return week not in given or given[week].phase in (None, profile.phase)
+        return week not in given or given[week].phase == profile.phase
 
     if start is None:
         start = max(given, default=today)
@@ -307,7 +296,7 @@ def plan_week(
     days = split(profile, start, kcal, changed)
     if start in given:
         gone = (today - start).days
-        days[:gone] = days_given(start, given[start], profile, changed)[:gone]
+        days[:gone] = given[start].days[:gone]
     return Week(
         start,
         today,
@@ -348,15 +337,7 @@ def split(
     return [Day(day, name, extra, round(plain + extra)) for day, name, extra in extras]
 
 
-def days_given(
-    start: dt.date, target: Target, profile: Profile, changed: dict[dt.date, str]
-) -> list[Day]:
-    if target.plan:
-        return target.plan.days
-    return split(profile, start, target.kcal, changed)
-
-
-def week_of(day: dt.date, given: dict[dt.date, Target]) -> dt.date | None:
+def week_of(day: dt.date, given: dict[dt.date, Week]) -> dt.date | None:
     """The week whose target applies. It carries on until another is given."""
     return max((week for week in given if week <= day), default=None)
 
@@ -364,14 +345,14 @@ def week_of(day: dt.date, given: dict[dt.date, Target]) -> dt.date | None:
 def calories_on(
     day: dt.date,
     profile: Profile,
-    given: dict[dt.date, Target],
+    given: dict[dt.date, Week],
     changed: dict[dt.date, str],
 ) -> int | None:
     week = week_of(day, given)
     if week is None:
         return None
     if (day - week).days < 7:
-        return days_given(week, given[week], profile, changed)[(day - week).days].kcal
+        return given[week].days[(day - week).days].kcal
     ahead = (day - week).days % 7
     start = day - dt.timedelta(days=ahead)
     return split(profile, start, given[week].kcal, changed)[ahead].kcal
@@ -380,7 +361,7 @@ def calories_on(
 def weeks_cutting(
     history: list[Estimate],
     breaks: list[Break],
-    given: dict[dt.date, Target],
+    given: dict[dt.date, Week],
     today: dt.date,
 ) -> int:
     """Full weeks since the last break or other phase, or since the first weigh-in.
@@ -389,7 +370,7 @@ def weeks_cutting(
     """
     starts = [rest.last + dt.timedelta(days=1) for rest in breaks if rest.last < today]
     cutting = {
-        week: given[week].phase in (None, "cutting")
+        week: given[week].phase == "cutting"
         for week in sorted(given)
         if not any(rest.first <= week <= rest.last for rest in breaks)
     } | {today: True}

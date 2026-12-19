@@ -48,7 +48,6 @@ from trendline.targets import (
     BREAK_DUE,
     BREAK_OVERDUE,
     MOST_CHANGE,
-    Target,
     Week,
     macro_weight,
     macros,
@@ -676,7 +675,7 @@ def show_days(profile: Profile, week: Week, per_kg: float | None) -> None:
         typer.echo(line + (f" ({day.type})" if day.type else ""))
 
 
-def confirm_replacing(week: Week, given: dict[dt.date, Target]) -> None:
+def confirm_replacing(week: Week, given: dict[dt.date, Week]) -> None:
     """Ask first, if a past week shares days with any that are saved."""
     lines = overlaps(week, given)
     if not lines:
