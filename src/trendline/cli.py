@@ -6,6 +6,7 @@ from typing import Annotated
 
 import platformdirs
 import typer
+from typer.models import OptionInfo
 
 from trendline import files
 from trendline.describe import NUTRIENTS, SHORT, describe, label, source, wanted
@@ -18,7 +19,6 @@ from trendline.entries import (
     WeighIn,
     explain,
     number,
-    number_range,
     percent_range,
 )
 from trendline.estimate import Estimate
@@ -36,13 +36,10 @@ from trendline.profile import (
     CM_PER,
     HELP,
     KG_PER,
-    Formula,
-    LengthUnit,
-    Phase,
     Profile,
     WeightUnit,
-    in_units,
 )
+from trendline.settings import CHOICES, SETTINGS, change_settings, show_setting
 from trendline.store import NewerData, Store
 from trendline.targets import (
     BREAK_DUE,
@@ -335,15 +332,26 @@ def remove_entry(
         typer.echo(f"Removed from {chosen.date}: {describe(chosen, profile)}")
 
 
+def choice_option(name: str) -> OptionInfo:
+    return typer.Option(
+        help=HELP.get(name),
+        metavar="|".join(CHOICES[name]),
+        autocompletion=lambda: [*CHOICES[name], "none"],
+    )
+
+
 @app.command("profile")
 def edit_profile(
     ctx: typer.Context,
-    age: float | None = None,
-    height: Annotated[
-        str | None, typer.Option(help="With its unit: 170cm or 67in.")
+    age: str | None = None,
+    height_cm: Annotated[
+        str | None,
+        typer.Option(
+            "--height", help="Such as 170cm or 67in. In your unit if you leave it out."
+        ),
     ] = None,
-    weight_unit: WeightUnit | None = None,
-    measurement_unit: LengthUnit | None = None,
+    weight_unit: Annotated[str | None, choice_option("weight_unit")] = None,
+    measurement_unit: Annotated[str | None, choice_option("measurement_unit")] = None,
     scale: Annotated[
         str | None,
         typer.Option(help=HELP["scale"]),
@@ -353,23 +361,22 @@ def edit_profile(
         typer.Option(help=HELP["scale_body_fat"]),
     ] = None,
     activity: Annotated[
-        float | None,
+        str | None,
         typer.Option(help=HELP["activity"]),
     ] = None,
-    formula: Annotated[
-        Formula | None,
-        typer.Option(help=HELP["formula"]),
+    formula: Annotated[str | None, choice_option("formula")] = None,
+    phase: Annotated[str | None, choice_option("phase")] = None,
+    rate: Annotated[str | None, typer.Option(help=HELP["rate"])] = None,
+    calorie_floor: str | None = None,
+    goal_weight_kg: Annotated[
+        str | None,
+        typer.Option(
+            "--goal-weight",
+            help="Such as 68kg or 150lb. In your unit if you leave it out.",
+        ),
     ] = None,
-    phase: Phase | None = None,
-    rate: Annotated[float | None, typer.Option(help=HELP["rate"])] = None,
-    calorie_floor: float | None = None,
-    goal_weight: Annotated[
-        str | None, typer.Option(help="In your unit, or none.")
-    ] = None,
-    goal_bmi: Annotated[str | None, typer.Option(help="A BMI, or none.")] = None,
-    goal_body_fat: Annotated[
-        str | None, typer.Option(help="Such as 20-25, or none.")
-    ] = None,
+    goal_bmi: Annotated[str | None, typer.Option(help="A BMI.")] = None,
+    goal_body_fat: Annotated[str | None, typer.Option(help="Such as 20-25.")] = None,
     lean_loss: Annotated[
         str | None,
         typer.Option(help=HELP["lean_loss"]),
@@ -379,50 +386,25 @@ def edit_profile(
         typer.Option(help=HELP["protein"]),
     ] = None,
     fat_floor: Annotated[
-        float | None,
+        str | None,
         typer.Option(help=HELP["fat_floor"]),
     ] = None,
-    fibre: Annotated[str | None, typer.Option(help=f"{HELP['fibre']} Or none.")] = None,
+    fibre: Annotated[str | None, typer.Option(help=HELP["fibre"])] = None,
 ) -> None:
-    """Show your settings, or change the ones you give."""
+    """Show your settings, or change the ones you give.
+
+    Use none to clear a setting, or to put back its default.
+    """
+    # Each option's parameter has its setting's name, so they're read together here.
+    typed = {name: text for name, text in ctx.params.items() if text is not None}
+    if scale_body_fat is not None:
+        typed["scale_body_fat"] = "on" if scale_body_fat else "off"
     with input_errors(), Store(ctx.obj) as store:
-        old = store.profile()
-        kg = KG_PER[weight_unit or old.weight_unit]
-        plain = {
-            "age": age,
-            "weight_unit": weight_unit,
-            "measurement_unit": measurement_unit,
-            "scale": scale,
-            "scale_body_fat": scale_body_fat,
-            "activity": activity,
-            "formula": formula,
-            "phase": phase,
-            "rate": rate,
-            "calorie_floor": calorie_floor,
-            "fat_floor": fat_floor,
-        }
-        changes: dict[str, object] = {k: v for k, v in plain.items() if v is not None}
-        parsed = {
-            "height_cm": (height, lambda text: in_units(text, CM_PER)),
-            "goal_weight_kg": (goal_weight, lambda text: number(text) * kg),
-            "goal_bmi": (goal_bmi, number),
-            "goal_body_fat": (goal_body_fat, percent_range),
-            "lean_loss": (lean_loss, percent_range),
-            "protein": (protein, number_range),
-            "fibre": (fibre, number),
-        }
-        for name, (text, parse) in parsed.items():
-            if text is not None:
-                clear = text == "none" and name.startswith(("goal_", "fibre"))
-                changes[name] = None if clear else parse(text)
-        if changes:
-            store.save_profile(Profile.model_validate(old.model_dump() | changes))
-        for name, value in store.profile():
-            if name in ("day_types", "usual_week", "widgets", "sizes"):
-                continue
-            if isinstance(value, bool):
-                value = "on" if value else "off"
-            typer.echo(f"{name}: {'not set' if value in (None, '') else value}")
+        if typed:
+            store.save_profile(change_settings(store.profile(), typed))
+        profile = store.profile()
+    for name, title in SETTINGS.items():
+        typer.echo(f"{title}: {show_setting(profile, name) or 'not set'}")
 
 
 def choose(question: str, options: tuple[str, ...]) -> str:

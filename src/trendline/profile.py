@@ -35,13 +35,11 @@ HELP = {
 }
 
 
-def in_units(text: str, sizes: dict[str, float], default: str | None = None) -> float:
+def in_units(text: str, sizes: dict[str, float], default: str) -> float:
     """'170cm' or '67in' in the first unit's terms. No unit means the default one."""
     for unit, size in sizes.items():
         if text.endswith(unit):
             return number(text.removesuffix(unit)) * size
-    if default is None:
-        raise ValueError(f"give the unit too: {' or '.join(sizes)}")
     return number(text) * sizes[default]
 
 

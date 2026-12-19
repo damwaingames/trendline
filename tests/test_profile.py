@@ -10,3 +10,29 @@ def test_changing_a_setting_keeps_the_others_and_none_clears_a_goal(run, data_di
         profile = store.profile()
     assert (profile.height_cm, profile.rate, profile.goal_bmi) == (170, 0.5, None)
     assert profile.goal_body_fat == (20, 25)
+
+
+def shown(result):
+    assert result.exit_code == 0, result.output
+    return dict(line.split(": ", 1) for line in result.output.splitlines())
+
+
+def test_settings_show_in_the_units_you_chose(run):
+    in_kg = shown(run("profile", "--goal-weight", "150lb"))
+    in_lb = shown(run("profile", "--weight-unit", "lb"))
+
+    assert (in_kg["Goal weight"], in_lb["Goal weight"]) == ("68.04kg", "150lb")
+    assert in_kg["Protein"] == "1.8"
+
+
+def test_none_clears_a_choice(run):
+    run("profile", "--phase", "cutting")
+
+    assert shown(run("profile", "--phase", "none"))["Phase"] == "not set"
+
+
+def test_a_rejected_value_says_which_setting_it_was_for(run):
+    result = run("profile", "--rate", "0.5", "--age", "forty")
+
+    assert result.exit_code != 0
+    assert "Age" in result.output

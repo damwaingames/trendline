@@ -7,7 +7,7 @@ from functools import partial
 from itertools import pairwise
 from math import ceil
 from textwrap import wrap
-from typing import ClassVar, Literal, get_args
+from typing import ClassVar, Literal
 
 from rich.segment import Segment
 from rich.text import Text
@@ -52,92 +52,19 @@ from trendline.entries import (
     Measurements,
     WeighIn,
     number,
-    number_range,
     percent_range,
 )
 from trendline.graph import Cell
 from trendline.page import DAY, MUTED, PAGES, Page, months_away
 from trendline.plan import Plan
 from trendline.planning import scale_names
-from trendline.profile import (
-    CM_PER,
-    HELP,
-    KG_PER,
-    Formula,
-    LengthUnit,
-    Phase,
-    Profile,
-    WeightUnit,
-    in_units,
-)
+from trendline.profile import CM_PER, HELP, KG_PER, Profile
 from trendline.report import Section, fit, read_report
+from trendline.settings import CHOICES, SETTINGS, change_settings, show_setting
 from trendline.stats import TITLES, Stat, read_stats
 from trendline.store import Store
 from trendline.targets import Week
 from trendline.week import this_week
-
-SETTINGS = {
-    "weight_unit": "Weight unit",
-    "measurement_unit": "Measurement unit",
-    "height_cm": "Height",
-    "age": "Age",
-    "activity": "Activity",
-    "formula": "Formula",
-    "phase": "Phase",
-    "rate": "Rate",
-    "calorie_floor": "Calorie floor",
-    "goal_weight_kg": "Goal weight",
-    "goal_bmi": "Goal BMI",
-    "goal_body_fat": "Goal body fat %",
-    "lean_loss": "Lean share %",
-    "protein": "Protein",
-    "fat_floor": "Fat floor",
-    "fibre": "Fibre target",
-    "scale": "Scale",
-    "scale_body_fat": "Use its body fat",
-}
-CHOICES = {
-    "weight_unit": get_args(WeightUnit),
-    "measurement_unit": get_args(LengthUnit),
-    "formula": get_args(Formula),
-    "phase": get_args(Phase),
-    "scale_body_fat": ("on", "off"),
-}
-
-
-def show_setting(profile: Profile, name: str) -> str:
-    match name, getattr(profile, name):
-        case _, None:
-            return ""
-        case "height_cm", cm:
-            unit = profile.measurement_unit
-            return f"{round(cm / CM_PER[unit], 2):g}{unit}"
-        case "goal_weight_kg", kg:
-            unit = profile.weight_unit
-            return f"{round(kg / KG_PER[unit], 2):g}{unit}"
-        case _, bool(on):
-            return "on" if on else "off"
-        case _, (low, high):
-            return ends(low, high)
-        case _, float(value):
-            return f"{value:g}"
-        case _, value:
-            return value
-
-
-def read_setting(name: str, text: str, weight_unit: str, length_unit: str) -> object:
-    match name:
-        case "height_cm":
-            return in_units(text, CM_PER, length_unit)
-        case "goal_weight_kg":
-            return in_units(text, KG_PER, weight_unit)
-        case "goal_body_fat" | "lean_loss":
-            return percent_range(text)
-        case "protein":
-            return number_range(text)
-        case "scale":
-            return text
-    return number(text)
 
 
 class SettingsDialog(Dialog):
@@ -177,19 +104,15 @@ class SettingsDialog(Dialog):
             self.call_after_refresh(text.scroll_visible, animate=False)
 
     def save(self) -> None:
-        chosen = {name: self.query_one(f"#{name}", Select).value for name in CHOICES}
-        changes: dict[str, object] = {
-            name: None if value is Select.NULL else value
-            for name, value in chosen.items()
-        }
-        units = str(chosen["weight_unit"]), str(chosen["measurement_unit"])
-        for name in SETTINGS.keys() - CHOICES.keys():
-            text = self.query_one(f"#{name}", Input).value.strip()
-            if text == show_setting(self.old, name):
-                continue
-            blank = Profile.model_fields[name].default
-            changes[name] = read_setting(name, text, *units) if text else blank
-        self.store.save_profile(Profile.model_validate(self.old.model_dump() | changes))
+        typed = {}
+        for name in SETTINGS:
+            value = self.query_one(
+                f"#{name}", Select if name in CHOICES else Input
+            ).value
+            text = "" if value is Select.NULL else str(value).strip()
+            if text != show_setting(self.old, name):
+                typed[name] = text
+        self.store.save_profile(change_settings(self.old, typed))
 
 
 @dataclass(frozen=True)
