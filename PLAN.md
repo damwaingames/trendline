@@ -27,6 +27,8 @@ A terminal app that turns raw weigh-ins and daily food totals into a trend weigh
 - `log weight 90.1 30%`: today, body fat optional.
 - `log food 2400 180p 70f 250c 35fi`: yesterday, macros and fibre in any order, all optional.
 - `log all 90.1 30% 2400 180p 70f 250c`: weight and body fat today, food yesterday. The first plain number is weight, the second calories. The rest go in any order.
+- `log dexa 31.5%` and `log estimate 28-32%`: today, saved apart from the scale's reading.
+- `log remove 2026-01-31`: lists what's logged on that date and asks which one to remove.
 - `log measurements`: prompts for each. `trend`: trend weight and TDEE with its range. `targets`: works out the week. `breaks`: add, list or remove a break. `days`: name day types, set their weekdays, or change one date.
 - `log` commands take `--date` and ask before replacing an entry. For `log all` it is the morning's date, and food goes on the day before.
 - Keep calories as entered, even when the macros don't add up to them.
@@ -72,7 +74,7 @@ A terminal app that turns raw weigh-ins and daily food totals into a trend weigh
   Check: hand-worked examples for each phase, each goal type, a protein value and a protein range, a low fat floor, FFM from a DEXA, from an estimate and with neither, the calorie floor, the weekly cap, and a cut already at its target rate that keeps its calories, next to a slower one that doesn't.
 - [x] **4b. Breaks and day types.** Planning breaks, entering past ones, and days with extra calories. Changing phase lifts the weekly cap, like a break starting or ending.
   Check: hand-worked examples for a week with higher days, one where the extras hit the floor, a break starting and ending, cutting to maintenance going straight to TDEE, and weeks 12 and 16 counted from a past break.
-- [ ] **5a. Removing entries, DEXA and estimates on the command line.** A `log remove` command, including one body fat reading when a date has several. Entering a DEXA or an estimate: for now `log` saves every body fat reading as a scale's. Values left out are still kept. Also two fixes. Another phase restarts the count of weeks cutting only if it lasted at least a week, or if no cutting target came before it. Day type names ignore capitals, so `Boxing` and `boxing` are the same.
+- [x] **5a. Removing entries, DEXA and estimates on the command line.** A `log remove` command, including one body fat reading when a date has several. Entering a DEXA or an estimate: for now `log` saves every body fat reading as a scale's. Values left out are still kept. Also two fixes. Another phase restarts the count of weeks cutting only if it lasted at least a week, or if no cutting target came before it. Day type names ignore capitals, so `Boxing` and `boxing` are the same.
   Check: remove one of two body fat readings on the same date, and the other stays. Enter a DEXA and an estimate, and see `targets` use them. Ask for targets on maintenance for one day in the middle of a cut, and the count carries on. Do it for a week, and the count restarts.
 - [ ] **5b. The app: setup and logging.** First-run setup, the daily and measurements dialogs, "Save and next". Removing entries, and entering a DEXA or an estimate, work here too. In the dialogs, clearing a field that had a value empties it.
   Check: drive it with Textual's test pilot: set up a new user, enter a week's backlog, then edit one day, clear one macro, and remove one of two body fat readings on the same date. Enter a DEXA and an estimate, and see `targets` use them.

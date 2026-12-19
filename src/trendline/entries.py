@@ -117,3 +117,6 @@ class Measurements(Entry):
     right_thigh_cm: Length | None = None
     left_calf_cm: Length | None = None
     right_calf_cm: Length | None = None
+
+
+KINDS: tuple[type[Entry], ...] = (WeighIn, BodyFat, Food, Measurements)

@@ -9,6 +9,7 @@ import typer
 
 from trendline import files
 from trendline.entries import (
+    KINDS,
     BodyFat,
     Entry,
     Food,
@@ -128,13 +129,19 @@ def read_values(
     return found
 
 
+def source(fat: BodyFat) -> str:
+    name = {"dexa": "DEXA", "eye": "estimate", "scale": "scale"}[fat.method]
+    return f"{name}, {fat.device}" if fat.device else name
+
+
 def describe(entry: Entry, profile: Profile) -> str:
     match entry:
         case WeighIn(weight_kg=float(kg)):
             shown = round(kg / KG_PER[profile.weight_unit], 2)
             return f"{shown:g} {profile.weight_unit}"
-        case BodyFat(low=float(low)):
-            return f"{low:g}% body fat"
+        case BodyFat(low=float(low), high=float(high)):
+            shown = f"{low:g}" if low == high else f"{low:g}-{high:g}"
+            return f"{shown}% body fat ({source(entry)})"
         case Food():
             parts = [(entry.kcal, " kcal")]
             for name in NUTRIENTS:
@@ -210,6 +217,16 @@ def log_values(
         record(store, profile, entries)
 
 
+def log_reading(
+    ctx: typer.Context, method: str, body_fat: str, date: dt.datetime | None
+) -> None:
+    with input_errors(), Store(ctx.obj) as store:
+        low, high = percent_range(body_fat)
+        reading = {"date": day_or(date, dt.date.today()), "method": method}
+        fat = BodyFat.model_validate(reading | {"low": low, "high": high})
+        record(store, store.profile(), [fat])
+
+
 def day_or(date: dt.datetime | None, default: dt.date) -> dt.date:
     return date.date() if date else default
 
@@ -236,6 +253,18 @@ def log_all(ctx: typer.Context, values: list[str], date: Date = None) -> None:
     """
     day = day_or(date, dt.date.today())
     log_values(ctx, values, weighed=day, eaten=day - dt.timedelta(days=1))
+
+
+@log.command("dexa")
+def log_dexa(ctx: typer.Context, body_fat: str, date: Date = None) -> None:
+    """Body fat from a DEXA scan: 31.5%. Today unless you give a date."""
+    log_reading(ctx, "dexa", body_fat, date)
+
+
+@log.command("estimate")
+def log_estimate(ctx: typer.Context, body_fat: str, date: Date = None) -> None:
+    """Your own estimate of your body fat, as a range if you like: 28-32%."""
+    log_reading(ctx, "eye", body_fat, date)
 
 
 @log.command("measurements")
@@ -282,6 +311,41 @@ def centimetres(text: str) -> float:
         if text.endswith(unit):
             return number(text.removesuffix(unit)) * cm
     raise typer.BadParameter("give height with its unit, such as 170cm or 67in")
+
+
+@log.command("remove")
+def remove_entry(
+    ctx: typer.Context,
+    date: Annotated[dt.datetime, typer.Argument(formats=["%Y-%m-%d"])],
+) -> None:
+    """Shows what's logged on a date, and asks which one to remove."""
+    with input_errors(), Store(ctx.obj) as store:
+        profile, entries = store.profile(), store.on(date.date())
+        if not entries:
+            typer.echo(f"Nothing is logged on {date.date()}.", err=True)
+            raise typer.Exit(1)
+        for place, entry in enumerate(entries, 1):
+            typer.echo(f"{place}. {describe(entry, profile)}")
+
+        def pick(text: str) -> Entry | None:
+            if not text.strip():
+                return None
+            places = {str(place): entry for place, entry in enumerate(entries, 1)}
+            if text.strip() not in places:
+                raise typer.BadParameter(f"give a number from 1 to {len(entries)}")
+            return places[text.strip()]
+
+        chosen = typer.prompt(
+            "Remove which number? Press Enter for none",
+            default="",
+            show_default=False,
+            value_proc=pick,
+        )
+        if chosen is None:
+            typer.echo("Nothing removed.")
+            return
+        store.remove(chosen)
+        typer.echo(f"Removed from {chosen.date}: {describe(chosen, profile)}")
 
 
 @app.command("profile")
@@ -531,6 +595,14 @@ def weekday(text: str) -> str:
     return next(found, typed)
 
 
+def spelled(profile: Profile, name: str) -> str:
+    """The name as it was first typed, so Boxing and boxing are one type."""
+    if name in profile.day_types:
+        return name
+    same = (known for known in profile.day_types if known.lower() == name.lower())
+    return next(same, name)
+
+
 def without_type(profile: Profile, name: str) -> dict[str, str]:
     return {day: kind for day, kind in profile.usual_week.items() if kind != name}
 
@@ -550,6 +622,7 @@ def set_day_type(
     """
     with input_errors(), Store(ctx.obj) as store:
         old = store.profile()
+        name = spelled(old, name)
         taken = [weekday(day) for text in weekdays or [] for day in text.split(",")]
         changes = {
             "day_types": old.day_types | {name: extra},
@@ -560,6 +633,7 @@ def set_day_type(
 
 
 def known_type(profile: Profile, name: str) -> str:
+    name = spelled(profile, name)
     if name not in profile.day_types:
         known = ", ".join(profile.day_types) or "none yet"
         raise typer.BadParameter(f"no day type called {name!r}. You have: {known}")
@@ -571,7 +645,7 @@ def remove_day_type(ctx: typer.Context, name: str) -> None:
     """Remove a day type, from your usual week and from any dates you changed."""
     with input_errors(), Store(ctx.obj) as store:
         profile = store.profile()
-        known_type(profile, name)
+        name = known_type(profile, name)
         changes = {
             "day_types": {k: v for k, v in profile.day_types.items() if k != name},
             "usual_week": without_type(profile, name),
@@ -594,7 +668,7 @@ def change_day(
     """Change what one date is, without changing your usual week."""
     with input_errors(), Store(ctx.obj) as store:
         if name is not None:
-            known_type(store.profile(), name)
+            name = known_type(store.profile(), name)
         store.change_day(date.date(), name)
     typer.echo(f"Saved: {date.date()} is {name or 'back to usual'}")
 
@@ -687,11 +761,10 @@ def show_targets(ctx: typer.Context) -> None:
     if per_kg:
         show_macros(profile, week, per_kg)
     if lean:
-        source = "DEXA" if lean.reading.method == "dexa" else "estimate"
         typer.echo(
             f"Fat-free mass: {lean.kg / kg:.1f} {unit} "
             f"({span(lean.low / kg, lean.high / kg, 1)}), "
-            f"from the {source} on {lean.reading.date}"
+            f"from the {source(lean.reading)} on {lean.reading.date}"
         )
         if lean.reading.date < history[0].date:
             typer.echo(
@@ -705,7 +778,7 @@ def show_targets(ctx: typer.Context) -> None:
         )
     else:
         typer.echo(
-            "For protein, fat and carbs, set a goal weight, or import a DEXA or an "
+            "For protein, fat and carbs, set a goal weight, or log a DEXA or an "
             "estimate of your body fat."
         )
 
@@ -741,7 +814,7 @@ def show_targets(ctx: typer.Context) -> None:
         typer.echo("To see your goal BMI as a weight, set your height.")
     if profile.goal_body_fat and not lean:
         typer.echo(
-            "To see your goal body fat as a weight, import a DEXA or an estimate of "
+            "To see your goal body fat as a weight, log a DEXA or an estimate of "
             "your body fat."
         )
 
@@ -800,10 +873,6 @@ def export_file(
     with input_errors(), Store(ctx.obj) as store:
         if path.exists():
             typer.confirm(f"{path} already exists. Overwrite it?", abort=True)
-        entries = [
-            entry
-            for kind in (WeighIn, BodyFat, Food, Measurements)
-            for entry in store.all(kind)
-        ]
+        entries = [entry for kind in KINDS for entry in store.all(kind)]
         files.write(path, entries)
         typer.echo(f"Wrote {len(entries)} entries to {path}")

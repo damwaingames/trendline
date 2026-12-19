@@ -1,7 +1,7 @@
 """A week's calories and macros, from the trend, the phase and the goal."""
 
 import datetime as dt
-from itertools import pairwise
+from itertools import groupby, pairwise
 from statistics import fmean
 from typing import Literal, NamedTuple
 
@@ -225,10 +225,18 @@ def weeks_cutting(
     given: dict[dt.date, Target],
     today: dt.date,
 ) -> int:
-    """Full weeks since the last break or other phase, or since the first weigh-in."""
+    """Full weeks since the last break or other phase, or since the first weigh-in.
+
+    After a cutting target, a spell in another phase only counts if it lasted a week.
+    """
     starts = [rest.last + dt.timedelta(days=1) for rest in breaks if rest.last < today]
-    for week, after in pairwise([*sorted(given), today]):
-        in_break = any(rest.first <= week <= rest.last for rest in breaks)
-        if given[week].phase not in (None, "cutting") and not in_break:
-            starts.append(after)
+    cutting = {
+        week: given[week].phase in (None, "cutting")
+        for week in sorted(given)
+        if not any(rest.first <= week <= rest.last for rest in breaks)
+    } | {today: True}
+    spells = [(next(weeks), cut) for cut, weeks in groupby(cutting, key=cutting.get)]
+    for n, ((left, cut), (back, _)) in enumerate(pairwise(spells)):
+        if not cut and (n == 0 or (back - left).days >= 7):
+            starts.append(back)
     return (today - max(starts, default=history[0].date)).days // 7

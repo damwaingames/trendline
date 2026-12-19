@@ -428,3 +428,50 @@ def test_the_floor_is_for_the_lowest_day_when_every_day_has_extras(run, boxing):
 
     assert shown(result, "Tue")[1] == 1875
     assert shown(result, "Mon")[1] == 2075
+
+
+@pytest.mark.parametrize(
+    ("reading", "lean_kg"),
+    [
+        pytest.param(["dexa", "30%"], [56], id="DEXA"),
+        pytest.param(["estimate", "25-35%"], [56, 52, 60], id="estimated range"),
+    ],
+)
+def test_a_logged_reading_sets_the_macros(run, start, reading, lean_kg):
+    run("profile", "--phase", "maintenance")
+    assert run("log", *reading).exit_code == 0
+
+    shown_kg = shown(run("targets"), "Fat-free mass")
+    assert shown_kg[: len(lean_kg)] == lean_kg
+
+
+@pytest.mark.parametrize(
+    ("spell", "back", "weeks"),
+    [
+        pytest.param({"_91": 2377}, {"_90": 1937}, 16, id="a day"),
+        pytest.param({"_91": 2377}, {"_85": 1937}, 16, id="six days"),
+        pytest.param({"_91": 2377}, {"_84": 1937}, 12, id="a week"),
+        pytest.param({"_98": 2377, "_91": 2377}, {"_88": 1937}, 12, id="ten days"),
+    ],
+)
+def test_only_a_week_of_maintenance_restarts_the_count(
+    run, cut, given, spell, back, weeks
+):
+    run("breaks", "add", days_ago(112 + 14))
+    given("cutting", _105=1937)
+    given("maintenance", **spell)
+    given("cutting", **back)
+
+    assert shown(run("targets"), "Break")[0] == weeks
+
+
+def test_day_type_names_ignore_capitals(run, boxing):
+    run("days", "set", "Boxing", "600", "mon")
+    assert run("days", "list").output.lower().count("boxing") == 1
+
+    # 1937 - 600 / 7 = 1851 before the extra.
+    assert shown(run("targets"), "Mon")[1] == 2451
+    assert run("days", "change", date.today(), "BOXING").exit_code == 0
+    assert shown(run("targets"), f"{date.today():%a}")[1] > 2300
+    assert run("days", "remove", "BoxinG").exit_code == 0
+    assert shown(run("targets"), "Carbs") == [308]

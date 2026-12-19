@@ -108,3 +108,17 @@ def test_mistakes_are_rejected_without_saving(run, args):
     assert result.exit_code == 2, result.output
     again = run("log", "all", "90.1", "30%", "2400")
     assert again.exit_code == 0, again.output
+
+
+def test_removing_one_body_fat_reading_keeps_the_others(run, saved):
+    run("log", "all", "90.1", "30%", "2400", "--date", DAY)
+    run("log", "dexa", "26%", "--date", DAY)
+    listed = run("log", "remove", DAY).output.splitlines()
+    (number,) = [line.split(".")[0] for line in listed if "26%" in line]
+    result = run("log", "remove", DAY, answers=f"{number}\n")
+
+    assert result.exit_code == 0, result.output
+    assert saved(BodyFat(date=DAY, method="dexa")) is None
+    assert saved(BodyFat(date=DAY, method="scale")).low == 30
+    assert saved(WeighIn(date=DAY)).weight_kg == 90.1
+    assert saved(Food(date=DAY_BEFORE)).kcal == 2400

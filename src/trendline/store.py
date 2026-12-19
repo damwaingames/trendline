@@ -3,7 +3,7 @@ import sqlite3
 from pathlib import Path
 from typing import Self
 
-from trendline.entries import Entry, Food, WeighIn
+from trendline.entries import KINDS, Entry, Food, WeighIn
 from trendline.profile import Phase, Profile
 from trendline.targets import Break, Target
 
@@ -36,6 +36,10 @@ MIGRATIONS = [
 
 class NewerData(Exception):
     pass
+
+
+def _same(entry: Entry) -> str:
+    return " AND ".join(f"{key} = :{key}" for key in entry.keys)
 
 
 class Store:
@@ -71,11 +75,16 @@ class Store:
                 [profile.model_dump_json()],
             )
 
+    def on(self, day: dt.date) -> list[Entry]:
+        return [
+            entry for kind in KINDS for entry in self.all(kind) if entry.date == day
+        ]
+
     def find[E: Entry](self, like: E) -> E | None:
         """The saved entry with the same date, and the same source for body fat."""
-        where = " AND ".join(f"{key} = :{key}" for key in like.keys)
         row = self._db.execute(
-            f"SELECT * FROM {like.table} WHERE {where}", like.model_dump(mode="json")
+            f"SELECT * FROM {like.table} WHERE {_same(like)}",
+            like.model_dump(mode="json"),
         ).fetchone()
         return type(like).model_validate(dict(row)) if row else None
 
@@ -138,6 +147,13 @@ class Store:
                 self._db.execute(
                     "INSERT INTO changed_day VALUES (?, ?)", [str(day), name]
                 )
+
+    def remove(self, entry: Entry) -> None:
+        with self._db:
+            self._db.execute(
+                f"DELETE FROM {entry.table} WHERE {_same(entry)}",
+                entry.model_dump(mode="json"),
+            )
 
     def save(self, *entries: Entry) -> None:
         """Save all of the entries or none, overwriting any they match."""
