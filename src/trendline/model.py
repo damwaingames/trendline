@@ -16,7 +16,10 @@ UNKNOWN_DAY_SD = 3000
 # Mifflin-St Jeor's two published constants, and halfway between them.
 FORMULAS = {"higher": 5, "midway": -78, "lower": -161}
 
-# How much of each new day's water goes into the trend weight.
+# How much of each new day's water goes into the trend weight. Without any, the trend
+# sat above the weigh-ins all through a long loss that was faster than the model
+# expected, because the lasting gap was taken for water. Smoothing it keeps one day's
+# swing from moving the trend much.
 WATER_SHARE = 0.25
 
 

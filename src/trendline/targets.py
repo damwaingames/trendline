@@ -14,10 +14,14 @@ lazy from trendline.model import KCAL_PER_KG
 # Kcal a day, from one week to the next.
 MOST_CHANGE = 150
 
-# The share of the target rate that counts as meeting it.
+# The TDEE estimate can lag behind, so what someone ate and lost over the last 4 weeks
+# is better evidence, and can overrule it. Both limits are shares of the target rate.
+
+# From here, the rate counts as met, so calories aren't cut below what was eaten.
+# It's under 1 so that small wobbles in the trend don't flip the calories.
 ON_TARGET = 0.9
 
-# The share of the target rate that's clearly too fast.
+# Past here, the loss is clearly too fast, so calories go up to slow it down.
 TOO_FAST = 1.2
 
 # Weeks of cutting before a break is suggested, then pushed.
