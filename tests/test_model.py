@@ -1,5 +1,6 @@
 import re
 from datetime import date, timedelta
+from statistics import fmean
 
 import pytest
 from factories import person
@@ -55,6 +56,16 @@ def test_trend_weight_keeps_up_when_no_food_is_logged():
     weights = {start + timedelta(days=day): 90 - day / 10 for day in range(90)}
 
     assert estimates(weights, {})[-1].weight_kg == pytest.approx(81.1, abs=1)
+
+
+def test_trend_weight_stays_close_to_weigh_ins_when_losing_faster_than_expected():
+    weights, calories = person(1, tdee=2500, falls=-8)
+    gaps = []
+    for day in estimates(weights, calories)[-31:-3]:
+        around = [weights[day.date + timedelta(days=n)] for n in range(-3, 4)]
+        gaps.append(day.weight_kg - fmean(around))
+
+    assert abs(fmean(gaps)) < 0.2
 
 
 def test_a_new_user_starts_from_the_formula(run):

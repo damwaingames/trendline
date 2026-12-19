@@ -12,6 +12,9 @@ lazy from trendline.model import KCAL_PER_KG, Estimate
 # Kcal a day, from one week to the next.
 MOST_CHANGE = 150
 
+# The share of the target rate that counts as meeting it.
+ON_TARGET = 0.9
+
 # Weeks of cutting before a break is suggested, then pushed.
 BREAK_DUE, BREAK_OVERDUE = 12, 16
 
@@ -160,14 +163,15 @@ def working_calories(
     eaten: dict[dt.date, float],
     today: dt.date,
 ) -> int | None:
-    """What was eaten over the last 4 weeks, if that cut already met its rate."""
+    """What was eaten over the last 4 weeks, if that cut all but met its rate."""
     if profile.phase != "cutting" or len(history) < 29:
         return None
     then, now = history[-29], history[-1]
     if (today - now.date).days > 7:
         return None
     logged = [kcal for day, kcal in eaten.items() if then.date <= day < now.date]
-    if len(logged) < 14 or (now.weight_kg - then.weight_kg) / 4 > pace(profile, now):
+    weekly = (now.weight_kg - then.weight_kg) / 4
+    if len(logged) < 14 or weekly > ON_TARGET * pace(profile, now):
         return None
     return round(fmean(logged))
 

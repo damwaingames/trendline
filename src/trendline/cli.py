@@ -653,8 +653,8 @@ def show_week(week: Week, now: Estimate, unit: WeightUnit) -> None:
     typer.echo(f"Calories: {week.kcal} kcal a day{average}")
     if week.limit == "results":
         typer.echo(
-            "Over the last 4 weeks you lost weight at your target rate or faster on "
-            f"this much, so it stays. Without that, this would be {week.without} kcal."
+            "Over the last 4 weeks you lost weight close to your target rate, or faster, "
+            f"on this much, so it stays. Without that, this would be {week.without} kcal."
         )
         return
     if week.limit == "floor":

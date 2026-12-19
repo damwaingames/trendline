@@ -202,6 +202,7 @@ def test_targets_change_by_at_most_150_a_week(
     ("rate", "ended", "kept"),
     [
         pytest.param("0.6", 0, True, id="already losing at the rate"),
+        pytest.param("0.75", 0, True, id="just under the rate"),
         pytest.param("0.9", 0, False, id="losing more slowly than the rate"),
         pytest.param("0.6", 35, False, id="last weighed five weeks ago"),
     ],

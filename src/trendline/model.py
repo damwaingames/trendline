@@ -15,6 +15,9 @@ UNKNOWN_DAY_SD = 3000
 # Mifflin-St Jeor's two published constants, and halfway between them.
 FORMULAS = {"higher": 5, "midway": -78, "lower": -161}
 
+# How much of each new day's water goes into the trend weight.
+WATER_SHARE = 0.25
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -33,8 +36,8 @@ class Miss(NamedTuple):
 
 class Estimate(NamedTuple):
     date: dt.date
+    # The trend: the model's weight and its water, with the water smoothed.
     weight_kg: float
-    water_kg: float
     tdee: float
     tdee_sd: float
 
@@ -85,11 +88,14 @@ def follow(
 
     state = [weights[day], 0.0, guess]
     spread = [[100.0**2, 0, 0], [0, settings.water_sd**2, 0], [0, 0, guess_sd**2]]
+    smooth_water = 0.0
     while True:
         miss = None
         if day in weights:
             state, spread, miss = _weigh(state, spread, weights[day], settings)
-        yield Estimate(day, *state, spread[2][2] ** 0.5), miss
+        weight, water, tdee = state
+        smooth_water += WATER_SHARE * (water - smooth_water)
+        yield Estimate(day, weight + smooth_water, tdee, spread[2][2] ** 0.5), miss
         if day == last:
             return
         kcal, kcal_sd = calories.get(day), 0.0

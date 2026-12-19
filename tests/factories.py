@@ -84,8 +84,7 @@ JAN = date(2026, 1, 1)
 def steady_loss():
     """100 kg down to 90 kg over 100 days."""
     return [
-        Estimate(JAN + timedelta(days=n), 100 - n / 10, 0, 2500, 100)
-        for n in range(101)
+        Estimate(JAN + timedelta(days=n), 100 - n / 10, 2500, 100) for n in range(101)
     ]
 
 

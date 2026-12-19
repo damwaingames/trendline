@@ -44,6 +44,7 @@ A terminal app that turns raw weigh-ins and daily food totals into a trend weigh
 **TDEE**
 - Worked out from intake and weight only, with a range. No manual override.
 - Method: a Kalman filter over three values: true weight, temporary water, and TDEE. Daily: weight += (intake - TDEE) / 7700; water fades by a factor; TDEE drifts slowly. A weigh-in measures weight + water + noise.
+- The trend weight is the model's weight plus its water, with the water smoothed by an exponential average (0.25 for each new day). Without the water, the trend sat above the weigh-ins through a long loss that was faster than the model expected, because the lasting gap went into water. It's the trend everywhere one is shown or used.
 - Settings: water fade 0.93 a day and spread 1.0 kg, weigh-in noise 0.5 kg, TDEE drift 15 kcal a day, starting uncertainty 500 kcal. Drift stays at 15 because, with less, the range misses the truth for made-up people whose TDEE changes.
 - A missed food day counts as the recent average, with less certainty. With no food logged in the last four weeks, weight says nothing about TDEE.
 - New users start from a standard formula, labelled as a guess. Their data takes over.
@@ -51,7 +52,7 @@ A terminal app that turns raw weigh-ins and daily food totals into a trend weigh
 
 **Targets**
 - Calculated weekly on request: calories = TDEE adjusted for phase and rate, never below the floor. If the floor wins, say what rate it allows.
-- When cutting, if the last 4 weeks' loss is already at or above the target rate, don't set calories below what was actually averaged over those weeks, and say why. The TDEE estimate can lag, and recent results are better evidence. This beats the weekly cap, and the floor beats both.
+- When cutting, if the last 4 weeks' loss is already at least 90% of the target rate, don't set calories below what was actually averaged over those weeks, and say why. The TDEE estimate can lag, and recent results are better evidence. The 90% stops small wobbles from flipping the calories. This beats the weekly cap, and the floor beats both.
 - Changes capped at 150 kcal a week, except when a break starts or ends, or the phase changes. Within seven days the week's target stays, unless the rate, phase, day types or breaks change, which replaces it. If the phase changed or a break started or ended, that starts a new week. The cap applies to the daily average.
 - Days can differ. The user names day types (such as boxing, lifting, running, rest), gives each one extra calories or none, and sets which weekdays they fall on. A week's plan can be changed without changing the usual pattern.
 - Extra calories go to carbs. Protein and the fat floor stay the same. Other days drop so the weekly total still matches the target rate.
