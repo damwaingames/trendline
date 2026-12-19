@@ -10,6 +10,8 @@ Cell = tuple[str, str]
 Points = Sequence[float | None]
 
 DATA, MARK = "$primary", "$text-muted"
+# The app works out these two oranges, so that each is clear on what's behind it.
+TARGET, TARGET_ON_BAR = "$target", "$target-on-bar on $primary"
 MOST_LETTERS = 14
 # The bit for each dot in a braille character, by row and then column.
 BRAILLE = ((0x01, 0x08), (0x02, 0x10), (0x04, 0x20), (0x40, 0x80))
@@ -104,8 +106,9 @@ def bars(
 ) -> list[list[Cell]]:
     """A bar for each day, up from zero. A missed day leaves a gap.
 
-    A target is drawn to the nearest half row, so bars near one are nudged to the side
-    of it they belong on. A day with a range has a line for each end.
+    A target is drawn over the bars, to the nearest half row above the bottom one. Bars
+    near one are nudged to the side of it they belong on. A day with a range has a line
+    for each end.
     """
     most = max(value or 0 for value in values)
     highest = max((end for target in targets for end in target), default=0)
@@ -113,27 +116,35 @@ def bars(
     if highest:
         # Put the highest target exactly on a line, leaving room above it.
         below = max(1, min(height - 1, int(height * highest / max(most, highest))))
+        if any(len(set(target)) > 1 for target in targets):
+            # Two lines need two rows, even if that cuts off the top of a tall bar.
+            below = max(2, below)
         per = min(per or float("inf"), below * 8 / highest)
     cells: dict[tuple[int, int], Cell] = {}
     for n, value in enumerate(values):
         level = round((value or 0) * per)
         if value:
             level = max(1, level)
-        marks = set()
-        for end in sorted(targets[n]):
-            up = 4 * max(1, round(end * per / 4))
-            marks.add(up)
+        ends = sorted(set(targets[n]))
+        marks = [4 * max(2, round(end * per / 4)) for end in ends]
+        if len({up // 8 for up in marks}) < len(marks):
+            # Both ends are in one row, which only has space for one line.
+            high = max(16, marks[-1] // 8 * 8)
+            marks = [high - 4, high]
+        for end, up in zip(ends, marks, strict=True):
             over = (value or 0) > end
             level = max(level, up + 2) if over else min(level, up)
         bar = bar_columns(width, len(values), n)
-        for up in marks:
-            for column in range(bar.start, bar.start + max(1, width // len(values))):
-                cells[up // 8, column] = "─" if up % 8 else "▁", MARK
         for up in range(height):
             full = min(8, level - 8 * up)
             if full > 0:
                 for column in bar:
                     cells[up, column] = chr(0x2580 + full), DATA
+        for up in marks:
+            line = "━" if up % 8 else "▁"
+            for column in range(bar.start, bar.start + max(1, width // len(values))):
+                on_bar = column in bar and level > up
+                cells[up // 8, column] = line, TARGET_ON_BAR if on_bar else TARGET
     return [
         [cells.get((up, column), (" ", "")) for column in range(width)]
         for up in reversed(range(height))

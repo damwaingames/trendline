@@ -48,8 +48,8 @@ def marked(shown):
     up = {}
     for n, row in enumerate(reversed(graph)):
         for column in range(1, 14, 2):
-            if row[column] in "▁─":
-                up[column] = n + (row[column] == "─") / 2
+            if row[column] in "▁━":
+                up[column] = n + (row[column] == "━") / 2
     return [up.get(column) for column in range(1, 14, 2)]
 
 

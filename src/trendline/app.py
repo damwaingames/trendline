@@ -14,6 +14,7 @@ from rich.segment import Segment
 from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding, BindingType
+from textual.color import Color
 from textual.containers import Container, Grid, Horizontal, Vertical, VerticalScroll
 from textual.content import Content
 from textual.message import Message
@@ -845,6 +846,15 @@ class TrendlineApp(App[None]):
         self.store = store
         for name, page in PAGES.items():
             self.add_mode(name, partial(page, name, store))
+
+    def get_css_variables(self) -> dict[str, str]:
+        """Adds an orange for the target line on the background, and one on the bars."""
+        variables = super().get_css_variables()
+        bar = Color.parse(variables["primary"])
+        light, dark = "#ffc470", "#963f00"
+        variables["target"] = light if self.current_theme.dark else dark
+        variables["target-on-bar"] = light if bar.brightness < 0.55 else dark
+        return variables
 
     def on_mount(self) -> None:
         if self.store.is_new():

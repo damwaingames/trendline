@@ -1,4 +1,14 @@
-from trendline.graph import DATA, MARK, bars, centre, lines, share_bars
+import pytest
+
+from trendline.graph import (
+    DATA,
+    TARGET,
+    TARGET_ON_BAR,
+    bars,
+    centre,
+    lines,
+    share_bars,
+)
 
 
 def drawn(rows):
@@ -21,6 +31,8 @@ def heights(rows):
         for column, (text, style) in enumerate(row):
             if style == DATA:
                 tall[column] += (ord(text) - 0x2580) / 8
+            elif style == TARGET_ON_BAR:
+                tall[column] += 1
     return tall
 
 
@@ -30,20 +42,25 @@ def test_bars_start_at_zero_with_gaps_for_missed_days():
 
 
 def marks(rows):
-    """How many rows up each column's target is."""
+    """How many rows up each column's targets are, lowest first."""
     up = {}
     for n, row in enumerate(reversed(rows)):
         for column, (text, style) in enumerate(row):
-            if style == MARK:
-                up[column] = n + (text == "─") / 2
+            if style in (TARGET, TARGET_ON_BAR):
+                height = n + (text == "━") / 2
+                up[column] = (*up.get(column, ()), height)
     return up
 
 
-def test_a_bar_shows_above_its_target_only_when_it_is_over():
-    rows = bars([2010, 2000, 1990, None], [(2000,)] * 4, 12, 3)
+@pytest.mark.parametrize(
+    "width", [pytest.param(12, id="apart"), pytest.param(4, id="touching")]
+)
+def test_a_bar_shows_above_its_target_only_when_it_is_over(width):
+    rows = bars([2010, 2000, 1990, None], [(2000,)] * 4, width, 3)
     tall, up = heights(rows), marks(rows)
-    over, level, under, missed = (centre(12, 4, n) for n in range(4))
-    (target,) = set(up.values())
+    over, level, under, missed = (centre(width, 4, n) for n in range(4))
+    ((target,),) = set(up.values())
+    assert {over, level, under} <= up.keys()
     assert tall[over] > target
     assert tall[level] <= target
     assert tall[under] <= target
@@ -52,7 +69,7 @@ def test_a_bar_shows_above_its_target_only_when_it_is_over():
 
 def test_the_last_bar_shows_the_target_it_is_over():
     rows = bars([1700, 1700], [(2400,), (1600,)], 4, 3)
-    assert marks(rows)[3] < heights(rows)[2]
+    assert marks(rows)[3][0] < heights(rows)[2]
 
 
 def test_every_bar_is_an_odd_width_with_its_label_under_the_middle():
@@ -87,3 +104,14 @@ def test_days_that_share_a_bar_only_count_targets_for_logged_days():
     targets = [(2000,), (2600,), (2000,), (2200,), (2000,), (2200,)]
     shared = share_bars([2150, None, 1000, 2000, None, None], targets, 3)
     assert shared == [(2150, (2000,)), (1500, (2100,)), (None, (2100,))]
+
+
+@pytest.mark.parametrize(
+    "most", [pytest.param(150, id="close together"), pytest.param(300, id="low down")]
+)
+def test_a_range_shows_which_side_of_each_end_a_bar_is_on(most):
+    rows = bars([most, 115, 100, 20], [(110, 120)] * 4, 4, 3)
+    tall, up = heights(rows), marks(rows)
+    sides = [[tall[n] > end for end in up[n]] for n in range(4)]
+    assert sides == [[True, True], [True, False], [False, False], [False, False]]
+    assert tall[2] > tall[3] > 0
