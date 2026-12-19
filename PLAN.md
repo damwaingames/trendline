@@ -110,7 +110,7 @@ Rough layout at 80x24, with made-up numbers. Each small widget has a graph like 
 ```
 
 **Other screens**
-- Charts: one large chart at a time. Left and right change the stat. W switches between 1, 3 and 6 months, 1 year and everything, starting at 3 months. Breaks are shaded, and TDEE shows its range as a band.
+- Charts: one large chart at a time. Left and right change the stat. W switches between 1, 3 and 6 months, 1 year and everything, starting at 3 months. Breaks are shaded, and TDEE shows its range as a band. On food charts, each day's bar starts at its target and ends at what was eaten, so its length is how far over or under it was. A day inside a target range is a dot. A line of text gives the average over and under, and how many days of each. With no target, bars start at zero. Two days share a column when there isn't room for one each, and beyond that each bar is an average of several.
 - Body: a table of measurements, ratios and BMI with the latest value and the change since the last and the first. Enter opens a row's chart. Dress and bra sizes can be turned on. The scale report goes below. Numbers only, with no healthy ranges or labels.
 - Plan: this week's days, the usual week with its day types, and breaks. Tab moves between them, Enter edits, N adds, and D removes after asking. Enter on a day in this week changes only that date.
 - Log: one row per day, newest first, with empty rows for missed days, except in gaps of over a year. A tick under M means that day has measurements. Enter opens that date's weight and food together. "Log a day" still pairs today's weight with yesterday's food. M opens that date's measurements. D lists the day's entries. Picking one asks before removing it, with its details. Only Y or the Yes button removes it, No is selected to start with, and N or Escape goes back to the list. G goes to a date, adding rows if it's before the first entry. `[` goes back a month and `]` goes forward, stopping at each end.
@@ -143,7 +143,7 @@ Rough layout at 80x24, with made-up numbers. Each small widget has a graph like 
   Check: a day with weight, food, two body fat readings and measurements is one row, and D removes only the one picked. Enter opens both dates on the row's date. Go to a missed day, fill it in, and move back a month.
 - [x] **6f. Two fixes in the dialogs.** If the new date already has entries, ask before they replace what's been typed. No puts the old date back and keeps the typing. If it has none, the typing moves along without asking, as now. Also, a reading from another scale shows in its own field with that scale's name, next to the current scale's, and editing it keeps its scale.
   Check: change the date after typing, answer both ways, and try an empty date. Nothing is asked when nothing was typed. Open a day with readings from two scales, change the old one, and the other stays the same.
-- [ ] **6g. Charts.** The full chart for every stat.
+- [x] **6g. Charts.** The full chart for every stat.
   Check: open a chart from a home widget, change the stat and the time range. Screenshots at both sizes with a break, a gap in the data, full history and none.
 - [ ] **6h. Body.** The measurements table, ratios, sizes and the scale report.
   Check: hand-worked examples for each ratio and for dress and bra sizes, including measurements between sizes and a missing one. In the scale report, try a scale that never moves, one that follows the estimate, one renamed after a reset, and no DEXA or estimate.

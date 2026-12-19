@@ -1,7 +1,6 @@
 """The app: everything the commands can log, on screen."""
 
 import datetime as dt
-from calendar import monthrange
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from functools import partial
@@ -20,13 +19,12 @@ from textual.containers import Container, Grid, Horizontal, Vertical, VerticalSc
 from textual.content import Content
 from textual.message import Message
 from textual.reactive import reactive
-from textual.screen import ModalScreen, Screen
+from textual.screen import ModalScreen
 from textual.strip import Strip
 from textual.widget import Widget
 from textual.widgets import (
     Button,
     DataTable,
-    Footer,
     Input,
     Label,
     OptionList,
@@ -34,6 +32,7 @@ from textual.widgets import (
     SelectionList,
 )
 
+from trendline.charts import Charts
 from trendline.describe import (
     LENGTHS,
     NUTRIENTS,
@@ -56,6 +55,7 @@ from trendline.entries import (
     percent_range,
 )
 from trendline.graph import Cell
+from trendline.page import DAY, MUTED, PAGES, Page, months_away
 from trendline.profile import (
     CM_PER,
     HELP,
@@ -72,15 +72,6 @@ from trendline.stats import TITLES, Stat, read_stats
 from trendline.store import Store
 from trendline.targets import Week
 from trendline.week import this_week
-
-DAY = dt.timedelta(days=1)
-MUTED = "$text-muted"
-
-
-def months_away(day: dt.date, months: int) -> dt.date:
-    """The same day of another month, or that month's last day if it's shorter."""
-    year, month = divmod(day.year * 12 + day.month - 1 + months, 12)
-    return dt.date(year, month + 1, min(day.day, monthrange(year, month + 1)[1]))
 
 
 def short_date(day: dt.date) -> str:
@@ -645,29 +636,6 @@ class Remove(ModalScreen[Entry | None]):
         self.dismiss(None)
 
 
-class Page(Screen[None]):
-    """One of the app's main screens, under the bar that switches between them."""
-
-    def __init__(self, name: str, store: Store) -> None:
-        super().__init__(name)
-        self.store = store
-
-    def compose(self) -> ComposeResult:
-        with Horizontal(id="bar"):
-            for key, page in enumerate(PAGES, 1):
-                yield Label(
-                    f"[@click=app.switch_mode('{page}')] {key} {page.title()} [/]",
-                    id=f"to_{page}",
-                    classes="current" if page == self.name else "",
-                )
-            yield Label(self.sub_title or "", id="hint", markup=False)
-        yield from self.contents()
-        yield Footer(show_command_palette=False)
-
-    def contents(self) -> ComposeResult:
-        yield Label("Nothing here yet.", classes="empty")
-
-
 def fit_heading(title: str, value: str, across: str, width: int) -> str:
     """A title and its value between two corners, with as much space as there's room for."""
     room = width - 2
@@ -692,8 +660,8 @@ class Tile(Widget, can_focus=True):
         wide, high = self.size.width - 4, self.size.height - 3
         note = next((note for note in self.stat.notes if len(note) <= wide), "")
         rows: list[list[Cell]] = [[(note, MUTED)]]
-        if self.stat.draw:
-            rows += self.stat.draw(wide, high)
+        if self.stat.graph:
+            rows += self.stat.graph.draw(wide, high)
         else:
             rows += [[(line, "")] for line in wrap(self.stat.needs, max(1, wide))]
         rows += [[("", "")]] * (self.size.height - 2 - len(rows))
@@ -713,7 +681,7 @@ class Home(Page):
     # Widgets in a row, under the large one.
     ACROSS = 3
     BINDINGS: ClassVar[list[BindingType]] = [
-        ("enter", "app.switch_mode('charts')", "Chart"),
+        ("enter", "chart", "Chart"),
         ("a", "accept", "Accept"),
         ("e", "widgets", "Widgets"),
         ("w", "days", "Days"),
@@ -786,6 +754,12 @@ class Home(Page):
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool:
         return action != "accept" or self.offer is not None
+
+    async def action_chart(self) -> None:
+        chosen = next(tile.id for tile in self.query(Tile) if tile.has_focus)
+        await self.app.switch_mode("charts")
+        if isinstance(self.app.screen, Charts):
+            self.app.screen.show(chosen or "")
 
     def action_days(self) -> None:
         self.days = {7: 14, 14: 28, 28: 7}[self.days]
@@ -908,7 +882,7 @@ class Log(Page):
         self.app.push_screen(daily_dialog(self.store, self.day, self.day))
 
 
-PAGES = {"home": Home, "charts": Page, "body": Page, "plan": Page, "log": Log}
+SCREENS = {"home": Home, "charts": Charts, "log": Log}
 
 
 class TrendlineApp(App[None]):
@@ -928,8 +902,8 @@ class TrendlineApp(App[None]):
     def __init__(self, store: Store) -> None:
         super().__init__()
         self.store = store
-        for name, page in PAGES.items():
-            self.add_mode(name, partial(page, name, store))
+        for name in PAGES:
+            self.add_mode(name, partial(SCREENS.get(name, Page), name, store))
 
     def get_css_variables(self) -> dict[str, str]:
         """Adds an orange for the target line on the background, and one on the bars."""

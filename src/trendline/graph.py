@@ -1,7 +1,7 @@
 """Small graphs made of text. Every graph is rows of (text, style) pieces."""
 
 import datetime as dt
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from itertools import pairwise
 from math import ceil
 from statistics import fmean
@@ -37,20 +37,21 @@ def line_dots(width: int, count: int) -> list[int]:
     return [int((n + 0.5) * 2 * width / count) for n in range(count)]
 
 
-def lines(
-    points: Points, dots: Points, least: float, width: int, height: int
-) -> list[list[Cell]]:
-    """A line through the points, with the dots marked apart from it.
+def line_scale(values: Points, least: float, height: int) -> Callable[[float], int]:
+    """How many braille dots below the top a value goes.
 
     It covers at least `least` from top to bottom, so small changes look small.
     """
-    values = [value for value in (*points, *dots) if value is not None]
-    middle = (min(values) + max(values)) / 2
-    covers = max(max(values) - min(values), least)
+    known = [value for value in values if value is not None]
+    middle = (min(known) + max(known)) / 2
+    covers = max(max(known) - min(known), least)
+    return lambda value: round((0.5 - (value - middle) / covers) * (height * 4 - 1))
 
-    def down(value: float) -> int:
-        """How many braille dots below the top."""
-        return round((0.5 - (value - middle) / covers) * (height * 4 - 1))
+
+def lines(
+    points: Points, dots: Points, down: Callable[[float], int], width: int, height: int
+) -> list[list[Cell]]:
+    """A line through the points, with the dots marked apart from it."""
 
     bits: dict[tuple[int, int], int] = {}
 
@@ -73,13 +74,20 @@ def lines(
             mark(round(x + (next_x - x) * along), round(y + (next_y - y) * along))
 
     cells = {cell: (chr(0x2800 + found), DATA) for cell, found in bits.items()}
+    crowded = sum(value is not None for value in dots) > 2 * width
     for x, value in zip(across, dots, strict=bool(dots)):
-        if value is not None:
-            cells[down(value) // 4, x // 2] = "•", MARK
+        cell = None if value is None else (down(value) // 4, x // 2)
+        # With several dots to a column, they would hide the line.
+        if cell and (cell not in cells or not crowded):
+            cells[cell] = "•", MARK
     return [
         [cells.get((row, column), (" ", "")) for column in range(width)]
         for row in range(height)
     ]
+
+
+def days_per_bar(count: int, width: int) -> int:
+    return max(1, ceil(count / max(1, width)))
 
 
 def share_bars(
@@ -89,10 +97,11 @@ def share_bars(
 
     A shared bar is the average of its logged days, and so is its target.
     """
-    each = max(1, ceil(len(values) / max(1, width)))
+    each = days_per_bar(len(values), width)
+    every = [*zip(values, targets, strict=True)]
     shared = []
-    for start in range(0, len(values), each):
-        days = [*zip(values, targets, strict=True)][start : start + each]
+    for start in range(0, len(every), each):
+        days = every[start : start + each]
         logged = [day for day in days if day[0] is not None]
         eaten = [value for value, _ in days if value is not None]
         marks = [target for _, target in logged or days if target]

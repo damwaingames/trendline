@@ -107,8 +107,12 @@ DataTable {
     scrollbar-size-vertical: 1;
 }
 
-#widgets {
+#widgets, #chart {
     height: 1fr;
+}
+
+#chart {
+    padding: 0 1;
 }
 
 #report {

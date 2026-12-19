@@ -106,6 +106,12 @@ class Store:
         rows = self._db.execute(f"SELECT * FROM {kind.table} ORDER BY date")
         return [kind.model_validate(dict(row)) for row in rows]
 
+    def first_day(self, otherwise: dt.date) -> dt.date:
+        """The first date with anything logged, if there is one."""
+        tables = " UNION ALL ".join(f"SELECT date FROM {kind.table}" for kind in KINDS)
+        (first,) = self._db.execute(f"SELECT min(date) FROM ({tables})").fetchone()
+        return dt.date.fromisoformat(first) if first else otherwise
+
     def weights(self) -> dict[dt.date, float]:
         """Every weigh-in in kg, by date."""
         found = self.all(WeighIn)

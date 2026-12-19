@@ -1,9 +1,8 @@
 """What each stat shows on home: its latest value, a note and a graph."""
 
 import datetime as dt
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
-from functools import partial
 from statistics import fmean
 
 from trendline.describe import LENGTHS, NUTRIENTS, ends, label
@@ -16,6 +15,7 @@ from trendline.graph import (
     centre,
     labels,
     line_dots,
+    line_scale,
     lines,
     share_bars,
 )
@@ -30,50 +30,56 @@ TITLES = {"weight": "Weight", "tdee": "TDEE", "kcal": "Calories"} | {
 }
 
 
+Days = tuple[dt.date, ...]
+
+
+@dataclass(frozen=True)
+class Lines:
+    days: Days
+    points: Points
+    dots: Points
+    # The graph covers at least this much from top to bottom.
+    least: float
+    # Name the first and last date, even when there's a letter for each day.
+    dated: bool = False
+    # How high and low each day's value could be.
+    ranges: Sequence[tuple[float, float] | None] = ()
+
+    def draw(self, width: int, height: int) -> list[list[Cell]]:
+        columns = [x // 2 for x in line_dots(width, len(self.days))]
+        down = line_scale([*self.points, *self.dots], self.least, height - 1)
+        rows = lines(self.points, self.dots, down, width, height - 1)
+        return [*rows, labels(self.days, columns, width, self.dated)]
+
+
+@dataclass(frozen=True)
+class Bars:
+    days: Days
+    values: Points
+    targets: Sequence[tuple[float, ...]]
+    unit: str
+
+    def draw(self, width: int, height: int) -> list[list[Cell]]:
+        shared = share_bars(self.values, self.targets, width)
+        values, targets = zip(*shared, strict=True)
+        columns = [centre(width, len(values), n) for n in range(len(values))]
+        rows = bars(values, targets, width, height - 1)
+        return [*rows, labels(self.days, columns, width)]
+
+
 @dataclass(frozen=True)
 class Stat:
     title: str
     value: str = ""
     # The same note in fewer and fewer words. The first one that fits is shown.
     notes: tuple[str, ...] = ()
-    # Draws the graph at a width and height. Without one, `needs` says why.
-    draw: Callable[[int, int], list[list[Cell]]] | None = None
+    # Without one, `needs` says why.
+    graph: Lines | Bars | None = None
     needs: str = ""
-
-
-Days = tuple[dt.date, ...]
 
 
 def days_to(end: dt.date, count: int) -> Days:
     return tuple(end - dt.timedelta(days=ago) for ago in reversed(range(count)))
-
-
-def line_graph(
-    days: Days,
-    points: Points,
-    dots: Points,
-    least: float,
-    width: int,
-    height: int,
-    *,
-    dated: bool = False,
-) -> list[list[Cell]]:
-    columns = [x // 2 for x in line_dots(width, len(days))]
-    rows = lines(points, dots, least, width, height - 1)
-    return [*rows, labels(days, columns, width, dated)]
-
-
-def bar_graph(
-    days: Days,
-    values: Points,
-    targets: Sequence[tuple[float, ...]],
-    width: int,
-    height: int,
-) -> list[list[Cell]]:
-    values, targets = zip(*share_bars(values, targets, width), strict=True)
-    columns = [centre(width, len(values), n) for n in range(len(values))]
-    rows = bars(values, targets, width, height - 1)
-    return [*rows, labels(days, columns, width)]
 
 
 def last_weighed(now: Estimate) -> str:
@@ -100,7 +106,7 @@ def weight(
         (f"trend, {moved} in {ago} days", f"{moved}, {ago} days", moved)
         if ago
         else ("trend",),
-        partial(line_graph, days, [trend.get(day) for day in days], dots, 2 / per),
+        Lines(days, [trend.get(day) for day in days], dots, 2 / per),
     )
 
 
@@ -115,12 +121,18 @@ def tdee(history: list[Estimate], has_tdee: bool, days: Days) -> Stat:
     note = "mostly a guess" if now.mostly_guess else f"{low:.0f} to {high:.0f}"
     if now.date < days[0]:
         return Stat("TDEE", value, (note,), needs=last_weighed(now))
-    found = {day.date: day.tdee for day in history}
+    found = {day.date: day for day in history}
     return Stat(
         "TDEE",
         value,
         (note,),
-        draw=partial(line_graph, days, [found.get(day) for day in days], [], 300),
+        graph=Lines(
+            days,
+            [found[day].tdee if day in found else None for day in days],
+            [],
+            300,
+            ranges=[found[day].tdee_range if day in found else None for day in days],
+        ),
     )
 
 
@@ -157,26 +169,36 @@ def body_fat(
     if not found:
         return Stat(title, value, (note,), needs="Weigh in again for a graph.")
     points = [found.get(day) for day in days]
-    return Stat(title, value, (note,), draw=partial(line_graph, days, points, [], 4))
+    return Stat(title, value, (note,), graph=Lines(days, points, [], 4))
 
 
-def measurement(name: str, taken: list[Measurements], unit: str) -> Stat:
+def measurement(
+    name: str, taken: list[Measurements], unit: str, days: Days | None
+) -> Stat:
+    """The last few, or the ones from `days` placed by date."""
     title = TITLES[name].replace("Left", "L").replace("Right", "R")
     title = title.replace("upper ", "")
     found = [
         (entry.date, cm / CM_PER[unit])
         for entry in taken
         if (cm := getattr(entry, name)) is not None
-    ][-7:]
+    ]
     if not found:
         return Stat(title, needs="Log measurements to see this.")
-    days, values = zip(*found, strict=True)
-    note = ""
-    if len(values) > 1:
-        note = f"change {round(values[-1] - values[-2], 1) + 0.0:+.1f}"
-    least = 4 / CM_PER[unit]
-    draw = partial(line_graph, days, values, values, least, dated=True)
-    return Stat(title, f"{values[-1]:.1f} {unit}", (note,), draw=draw)
+    last, now = found[-1]
+    value, note = f"{now:.1f} {unit}", ""
+    if len(found) > 1:
+        note = f"change {round(now - found[-2][1], 1) + 0.0:+.1f}"
+    if days is None:
+        days, values = zip(*found[-7:], strict=True)
+    else:
+        by_date = dict(found)
+        values = [by_date.get(day) for day in days]
+    if last < days[0]:
+        needs = f"Last measured {last.day} {last:%b %Y}."
+        return Stat(title, value, (note,), needs=needs)
+    graph = Lines(days, values, values, 4 / CM_PER[unit], dated=True)
+    return Stat(title, value, (note,), graph)
 
 
 def day_targets(
@@ -229,23 +251,30 @@ def food(store: Store, found: ThisWeek, today: dt.date, count: int) -> dict[str,
             continue
         marks = [targets.get(name, ()) for targets in then]
         value = f"{fmean(logged):.0f} {unit}"
-        stats[name] = Stat(
-            title, value, (note,), draw=partial(bar_graph, days, values, marks)
-        )
+        stats[name] = Stat(title, value, (note,), Bars(days, values, marks, unit))
     return stats
 
 
 def read_stats(
-    store: Store, found: ThisWeek, today: dt.date, count: int
+    store: Store,
+    found: ThisWeek,
+    today: dt.date,
+    count: int,
+    *,
+    all_daily: bool = False,
 ) -> dict[str, Stat]:
-    """Every stat. Daily ones cover the last `count` days."""
+    """Every stat over the last `count` days.
+
+    Measurements show the last few instead, unless they're `all_daily`.
+    """
     history, days = found.history, days_to(today, count)
     unit, cm_or_in = store.profile().weight_unit, store.profile().measurement_unit
     taken = store.all(Measurements)
+    measured = days if all_daily else None
     return {
         "weight": weight(history, store.weights(), unit, days),
         "tdee": tdee(history, found.has_tdee, days),
         "body_fat": body_fat(store.profile(), history, store.all(BodyFat), days),
         **food(store, found, today, count),
-        **{name: measurement(name, taken, cm_or_in) for name in LENGTHS},
+        **{name: measurement(name, taken, cm_or_in, measured) for name in LENGTHS},
     }

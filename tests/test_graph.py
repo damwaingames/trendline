@@ -6,6 +6,7 @@ from trendline.graph import (
     TARGET_ON_BAR,
     bars,
     centre,
+    line_scale,
     lines,
     share_bars,
 )
@@ -21,7 +22,10 @@ def rows_used(rows):
 
 def test_a_small_wobble_is_not_stretched_to_fill_the_graph():
     # 0.2 kg on a graph that covers 2 kg is a tenth of its height.
-    assert len(rows_used(lines([80, 80.2, 80], [], 2, 21, 10))) <= 2
+    assert (
+        len(rows_used(lines([80, 80.2, 80], [], line_scale([80, 80.2], 2, 10), 21, 10)))
+        <= 2
+    )
 
 
 def heights(rows):
@@ -89,7 +93,7 @@ def test_every_bar_is_an_odd_width_with_its_label_under_the_middle():
 
 
 def test_a_steep_line_has_no_gaps():
-    rows = lines([2500, 2900, 2500, 2900], [], 300, 4, 5)
+    rows = lines([2500, 2900] * 2, [], line_scale([2500, 2900], 300, 5), 4, 5)
     assert len(rows_used(rows)) == 5
 
 
