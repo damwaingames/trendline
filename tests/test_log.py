@@ -1,0 +1,101 @@
+from datetime import date, timedelta
+
+import pytest
+
+from trendline.entries import BodyFat, Food, Measurements, WeighIn
+
+DAY = date(2026, 1, 2)
+DAY_BEFORE = date(2026, 1, 1)
+
+
+def test_log_defaults_to_weight_today_and_food_yesterday(run, saved):
+    today = date.today()
+    result = run("log", "all", "90.1", "30%", "2400", "180p", "70f", "250c")
+
+    assert result.exit_code == 0, result.output
+    assert saved(WeighIn(date=today)).weight_kg == 90.1
+    assert saved(BodyFat(date=today, method="scale")).low == 30
+    food = saved(Food(date=today - timedelta(days=1)))
+    assert (food.kcal, food.protein_g, food.fat_g, food.carbs_g) == (2400, 180, 70, 250)
+
+
+def test_date_is_the_entrys_own_date_for_single_logs(run, saved):
+    run("log", "weight", "90.1", "--date", DAY)
+    run("log", "food", "2400", "250c", "180p", "--date", DAY)
+
+    assert saved(WeighIn(date=DAY)).weight_kg == 90.1
+    assert saved(Food(date=DAY)).carbs_g == 250
+    assert saved(Food(date=DAY_BEFORE)) is None
+
+
+def test_second_entry_asks_and_no_keeps_the_first(run, saved):
+    run("log", "weight", "90.1", "--date", DAY)
+    refused = run("log", "all", "95", "2400", "--date", DAY, answers="n\n")
+
+    assert refused.exit_code != 0
+    assert "90.1" in refused.output
+    assert saved(WeighIn(date=DAY)).weight_kg == 90.1
+    assert saved(Food(date=DAY_BEFORE)) is None
+
+
+def test_replacing_keeps_values_that_were_not_given(run, saved):
+    run("log", "food", "2400", "180p", "70f", "250c", "--date", DAY)
+    run("log", "food", "2500", "--date", DAY, answers="y\n")
+
+    food = saved(Food(date=DAY))
+    assert (food.kcal, food.protein_g) == (2500, 180)
+
+
+def test_measurements_prompt_skips_blanks_and_retries_mistakes(run, saved):
+    run("profile", "--measurement-unit", "in")
+    answers = "oops\n40\n\n42.5\n" + "\n" * 10
+    result = run("log", "measurements", "--date", DAY, answers=answers)
+
+    assert result.exit_code == 0, result.output
+    entry = saved(Measurements(date=DAY))
+    assert entry.waist_cm == pytest.approx(101.6)
+    assert entry.hip_cm is None
+    assert entry.abdomen_cm == pytest.approx(107.95)
+
+
+def test_editing_measurements_changes_only_what_is_typed(run, saved):
+    run("log", "measurements", "--date", DAY, answers="100\n110\n" + "\n" * 11)
+    run("log", "measurements", "--date", DAY, answers="y\n99\n" + "\n" * 12)
+
+    entry = saved(Measurements(date=DAY))
+    assert (entry.waist_cm, entry.hip_cm) == (99, 110)
+
+
+def test_pounds_are_converted(run, saved):
+    run("profile", "--weight-unit", "lb")
+    run("log", "weight", "200", "--date", DAY)
+
+    assert saved(WeighIn(date=DAY)).weight_kg == pytest.approx(90.718, abs=0.001)
+
+
+def test_swapped_weight_and_calories_in_pounds_are_questioned(run, saved):
+    run("profile", "--weight-unit", "lb")
+    result = run("log", "all", "1500", "200", "--date", DAY, answers="n\n")
+
+    assert result.exit_code != 0
+    assert saved(WeighIn(date=DAY)) is None
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        pytest.param(("all", "2400", "90.1"), id="weight and calories swapped"),
+        pytest.param(("all", "90.1", "180p"), id="calories missing"),
+        pytest.param(("food", "2400", "180p", "70p"), id="protein twice"),
+        pytest.param(("food", "2400", "30%"), id="body fat in food"),
+        pytest.param(("weight", "nan"), id="not a number"),
+        pytest.param(("weight", "9O.1"), id="typo"),
+        pytest.param(("weight", "90.1", "--date", "2999-01-01"), id="future"),
+    ],
+)
+def test_mistakes_are_rejected_without_saving(run, args):
+    result = run("log", *args)
+
+    assert result.exit_code == 2, result.output
+    again = run("log", "all", "90.1", "30%", "2400")
+    assert again.exit_code == 0, again.output

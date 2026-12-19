@@ -1,0 +1,81 @@
+"""The raw records a person logs. Always metric, whatever units they type."""
+
+import datetime as dt
+from typing import Annotated, ClassVar, Literal, Self
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+
+
+def _not_in_future(day: dt.date) -> dt.date:
+    if day > dt.date.today():
+        raise ValueError(f"{day} is in the future")
+    return day
+
+
+Day = Annotated[dt.date, AfterValidator(_not_in_future)]
+Amount = Annotated[float, Field(ge=0)]
+Percent = Annotated[float, Field(gt=0, lt=100)]
+Length = Annotated[float, Field(gt=0, lt=500)]
+Weight = Annotated[float, Field(gt=0, lt=700)]
+
+
+class Entry(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
+
+    table: ClassVar[str]
+    keys: ClassVar[tuple[str, ...]] = ("date",)
+
+    date: Day
+
+    def onto(self, existing: Self) -> Self:
+        """The existing entry, with this one's values replacing its own."""
+        return existing.model_copy(update=self.model_dump(exclude_none=True))
+
+
+class WeighIn(Entry):
+    table = "weigh_in"
+
+    weight_kg: Weight | None = None
+
+
+class BodyFat(Entry):
+    table = "body_fat"
+    keys = ("date", "method", "device")
+
+    method: Literal["dexa", "eye", "scale"]
+    device: str = ""
+    low: Percent | None = None
+    high: Percent | None = None
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Self:
+        if self.low is not None and self.high is not None and self.low > self.high:
+            raise ValueError("the low end of the range is above the high end")
+        return self
+
+
+class Food(Entry):
+    table = "food"
+
+    kcal: Amount | None = None
+    protein_g: Amount | None = None
+    fat_g: Amount | None = None
+    carbs_g: Amount | None = None
+
+
+class Measurements(Entry):
+    table = "measurements"
+
+    waist_cm: Length | None = None
+    hip_cm: Length | None = None
+    abdomen_cm: Length | None = None
+    neck_cm: Length | None = None
+    shoulders_cm: Length | None = None
+    chest_cm: Length | None = None
+    underbust_cm: Length | None = None
+    left_upper_arm_cm: Length | None = None
+    right_upper_arm_cm: Length | None = None
+    left_thigh_cm: Length | None = None
+    right_thigh_cm: Length | None = None
+    left_calf_cm: Length | None = None
+    right_calf_cm: Length | None = None
