@@ -739,10 +739,9 @@ def show_targets(
         read, when = lean.reading, f"on {lean.reading.date}"
         if read.method == "scale":
             when = f"averaged over the 7 days to {read.date}"
-        typer.echo(
-            f"Fat-free mass: {lean.kg / kg:.1f} {unit} "
-            f"({span(lean.low / kg, lean.high / kg, 1)}), from the {source(read)} {when}"
-        )
+        amount, ends = f"{lean.kg / kg:.1f}", span(lean.low / kg, lean.high / kg, 1)
+        about = f"{amount} {unit}" + (f" ({ends})" if ends != amount else "")
+        typer.echo(f"Fat-free mass: {about}, from the {source(read)} {when}")
         if read.date < history[0].date:
             typer.echo(
                 "That's from before your first weigh-in, so it assumes you weighed the "

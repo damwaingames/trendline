@@ -109,7 +109,7 @@ def test_targets_use_a_dexa_and_an_estimate_from_the_app(drive, run, data_dir):
         await pilot.press("ctrl+s")
 
     drive(log_dexa)
-    assert "56.0 kg (56.0)" in lean_mass()
+    assert "56.0 kg, from the DEXA" in lean_mass()
     drive(swap_for_an_estimate)
     assert "56.0 kg (52.0 to 60.0)" in lean_mass()
 

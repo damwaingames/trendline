@@ -455,8 +455,9 @@ def test_a_logged_reading_sets_the_macros(run, start, reading, lean_kg):
     run("profile", "--phase", "maintenance")
     assert run("log", *reading).exit_code == 0
 
-    shown_kg = shown(run("targets"), "Fat-free mass")
-    assert shown_kg[: len(lean_kg)] == lean_kg
+    # The date it's from comes after.
+    numbers = shown(run("targets"), "Fat-free mass")
+    assert numbers[: len(lean_kg) + 1] == [*lean_kg, date.today().year]
 
 
 @pytest.mark.parametrize(
