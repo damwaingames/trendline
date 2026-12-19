@@ -15,7 +15,7 @@ dependencies = [
 trendline = "trendline.cli:app"
 
 [dependency-groups]
-dev = ["pre-commit", "pytest", "ruff", "ty"]
+dev = ["prek", "pytest", "ruff", "ty"]
 
 [build-system]
 requires = ["uv_build>=0.14,<0.15"]

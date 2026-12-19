@@ -1,0 +1,61 @@
+minimum_prek_version = "0.6.1"
+
+# Lower runs first. Hooks with the same priority run at the same time.
+[priorities]
+guard = 0
+lint = 0
+format = 10
+check = 20
+
+[[repos]]
+repo = "builtin"
+hooks = [
+  { id = "detect-private-key", priority = "guard" },
+  { id = "check-added-large-files", priority = "guard" },
+  { id = "check-merge-conflict", priority = "guard" },
+]
+
+[[repos]]
+repo = "local"
+
+[[repos.hooks]]
+id = "no-health-data"
+name = "no files from data/"
+entry = "data/ holds real health records and must never be committed. Unstage it with: git restore --staged data/"
+language = "fail"
+files = { glob = "data/**" }
+priority = "guard"
+
+[[repos.hooks]]
+id = "ruff-check"
+name = "ruff check"
+entry = "uv run ruff check --fix"
+language = "system"
+types = ["python"]
+priority = "lint"
+
+[[repos.hooks]]
+id = "ruff-format"
+name = "ruff format"
+entry = "uv run ruff format"
+language = "system"
+types = ["python"]
+priority = "format"
+
+[[repos.hooks]]
+id = "ty"
+name = "ty"
+entry = "uv run ty check"
+language = "system"
+types = ["python"]
+pass_filenames = false
+priority = "check"
+
+[[repos.hooks]]
+id = "pytest"
+name = "pytest"
+entry = "uv run pytest -q"
+language = "system"
+types = ["python"]
+pass_filenames = false
+priority = "check"
