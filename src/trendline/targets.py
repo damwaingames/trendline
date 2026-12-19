@@ -2,12 +2,12 @@
 
 import datetime as dt
 from itertools import groupby, pairwise
-from statistics import fmean
 from typing import Literal, NamedTuple
+lazy from statistics import fmean
 
 from trendline.entries import BodyFat
-from trendline.model import KCAL_PER_KG, Estimate
 from trendline.profile import WEEKDAYS, Phase, Profile
+lazy from trendline.model import KCAL_PER_KG, Estimate
 
 # Kcal a day, from one week to the next.
 MOST_CHANGE = 150

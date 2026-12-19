@@ -2,7 +2,7 @@
 name = "trendline"
 version = "0.1.0"
 description = "Trend weight, TDEE and weekly targets worked out from your own data"
-requires-python = ">=3.12"
+requires-python = ">=3.15"
 license = "AGPL-3.0-only"
 license-files = ["LICENSE"]
 dependencies = [

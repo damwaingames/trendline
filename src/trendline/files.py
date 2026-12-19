@@ -8,8 +8,8 @@ from pathlib import Path
 from typing import NamedTuple
 from zipfile import BadZipFile
 
-from openpyxl import load_workbook
-from openpyxl.utils.exceptions import InvalidFileException
+lazy from openpyxl import load_workbook
+lazy from openpyxl.utils.exceptions import InvalidFileException
 
 from trendline.entries import (
     BodyFat,
@@ -102,13 +102,13 @@ def _tables(path: Path) -> Iterator[tuple[str, list, Iterable, bool]]:
         try:
             with path.open(newline="", encoding="utf-8-sig") as file:
                 rows = list(csv.reader(file))
-        except (UnicodeDecodeError, csv.Error):
+        except UnicodeDecodeError, csv.Error:
             raise FileProblem(f"{path.name} isn't a CSV file in UTF-8") from None
         tables = {"": rows}
     elif path.suffix.lower() == ".xlsx":
         try:
             book = load_workbook(path, data_only=True)
-        except (BadZipFile, InvalidFileException, KeyError):
+        except BadZipFile, InvalidFileException, KeyError:
             raise FileProblem(f"{path.name} isn't a spreadsheet I can read") from None
         tables = {
             title: list(book[title].values)

@@ -22,7 +22,6 @@ from trendline.entries import (
     percent_range,
 )
 from trendline.files import FileProblem, Unsourced
-from trendline.model import KCAL_PER_KG, Estimate, estimates, formula_tdee
 from trendline.profile import (
     CM_PER,
     HELP,
@@ -49,6 +48,8 @@ from trendline.targets import (
     plan_week,
     weeks_cutting,
 )
+lazy from trendline.app import TrendlineApp
+lazy from trendline.model import KCAL_PER_KG, Estimate, estimates, formula_tdee
 
 app = typer.Typer()
 log = typer.Typer(no_args_is_help=True, help="Log a day's numbers.")
@@ -96,9 +97,6 @@ def main(
     """
     ctx.obj = data_dir
     if ctx.invoked_subcommand is None:
-        # Textual is slow to import, and no other command needs it.
-        from trendline.app import TrendlineApp
-
         with input_errors(), Store(data_dir) as store:
             TrendlineApp(store).run()
 
@@ -843,6 +841,6 @@ def export_file(
     with input_errors(), Store(ctx.obj) as store:
         if path.exists():
             typer.confirm(f"{path} already exists. Overwrite it?", abort=True)
-        entries = [entry for kind in KINDS for entry in store.all(kind)]
+        entries = [*store.all(kind) for kind in KINDS]
         files.write(path, entries)
         typer.echo(f"Wrote {len(entries)} entries to {path}")

@@ -222,7 +222,7 @@ class DatePanel(Vertical):
     class Moved(Message):
         """Someone typed another date."""
 
-        panel: "DatePanel"
+        panel: DatePanel
         old: dt.date
         new: dt.date
 
@@ -327,7 +327,7 @@ class EntriesDialog(Dialog):
                 panel.move(event.new - DAY)
 
     def save(self) -> None:
-        changed = [entry for panel in self.panels for entry in panel.changes()]
+        changed = [*panel.changes() for panel in self.panels]
         self.store.save(
             *(entry for entry in changed if not entry.empty),
             removing=[entry for entry in changed if entry.empty],
@@ -438,7 +438,7 @@ class Home(Screen[None]):
             self.action_settings()
 
     def reload(self, *_: object) -> None:
-        found = [entry for kind in KINDS for entry in self.store.all(kind)]
+        found = [*self.store.all(kind) for kind in KINDS]
         self.entries = sorted(found, key=lambda entry: entry.date, reverse=True)
         profile = self.store.profile()
         table = self.query_one(DataTable)

@@ -9,7 +9,8 @@ A terminal app that turns raw weigh-ins and daily food totals into a trend weigh
 ## Decided
 
 **Stack and data**
-- Python, Textual for the app, Typer for the commands, installed with `uv` or `pipx`. Bare `trendline` opens the app.
+- Python 3.15 or newer, Textual for the app, Typer for the commands, installed with `uv` or `pipx`. Bare `trendline` opens the app.
+- Slow modules, such as openpyxl, Textual and the model, are imported with `lazy`, so simple commands start quickly.
 - One SQLite file per person in their user data folder, outside the repo. No accounts or cloud.
 - Store raw entries, plus the calories given for each week, because the weekly cap needs last week's and it can't be recalculated after a setting changes. Calculate trend, TDEE and targets when asked.
 - Public repo, AGPL-3.0, made-up sample data only.
