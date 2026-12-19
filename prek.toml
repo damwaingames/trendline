@@ -21,7 +21,7 @@ repo = "local"
 [[repos.hooks]]
 id = "no-health-data"
 name = "no files from data/"
-entry = "data/ holds real health records and must never be committed. Unstage it with: git restore --staged data/"
+entry = "data/ is for your own test data and must never be committed. Unstage it with: git restore --staged data/"
 language = "fail"
 files = { glob = "data/**" }
 priority = "guard"
