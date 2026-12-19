@@ -26,6 +26,7 @@ MIGRATIONS = [
     ) STRICT;
     """,
     "ALTER TABLE food ADD COLUMN fibre_g REAL;",
+    "CREATE TABLE target (week TEXT PRIMARY KEY, kcal INTEGER NOT NULL) STRICT;",
 ]
 
 
@@ -86,6 +87,17 @@ class Store:
     def calories(self) -> dict[dt.date, float]:
         found = self.all(Food)
         return {day.date: day.kcal for day in found if day.kcal is not None}
+
+    def targets(self) -> dict[dt.date, int]:
+        """The daily calories given for each week, by the week's first day."""
+        rows = self._db.execute("SELECT * FROM target ORDER BY week")
+        return {dt.date.fromisoformat(row["week"]): row["kcal"] for row in rows}
+
+    def save_target(self, week: dt.date, kcal: int) -> None:
+        with self._db:
+            self._db.execute(
+                "INSERT OR REPLACE INTO target VALUES (?, ?)", [week.isoformat(), kcal]
+            )
 
     def save(self, *entries: Entry) -> None:
         """Save all of the entries or none, overwriting any they match."""

@@ -20,10 +20,14 @@ def number(text: object) -> float:
         raise ValueError(f"can't read {str(text)!r} as a number") from None
 
 
-def percent_range(text: str) -> tuple[float, float]:
-    """Both ends of '20-25%', or the same number twice for '20%'."""
-    low, _, high = text.replace("%", "").partition("-")
+def number_range(text: str) -> tuple[float, float]:
+    """Both ends of '20-25', or the same number twice for '20'."""
+    low, _, high = text.partition("-")
     return number(low), number(high or low)
+
+
+def percent_range(text: str) -> tuple[float, float]:
+    return number_range(text.replace("%", ""))
 
 
 def explain(error: ValueError) -> str:

@@ -4,6 +4,9 @@ from pathlib import Path
 
 from openpyxl import Workbook
 
+from trendline.entries import BodyFat
+from trendline.model import Estimate
+
 
 def workbook(path: Path, sheets: dict[str, list[list]]) -> Path:
     book = Workbook()
@@ -73,3 +76,19 @@ def person(
             calories[on] = kcal
         kg += (kcal - burned) / 7700
     return weights, calories
+
+
+JAN = date(2026, 1, 1)
+
+
+def steady_loss():
+    """100 kg down to 90 kg over 100 days."""
+    return [
+        Estimate(JAN + timedelta(days=n), 100 - n / 10, 0, 2500, 100)
+        for n in range(101)
+    ]
+
+
+def reading(days, method, low, high):
+    on = JAN + timedelta(days=days)
+    return BodyFat(date=on, method=method, low=low, high=high)

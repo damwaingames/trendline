@@ -2,7 +2,7 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
-from trendline.entries import Length, Percent, Weight
+from trendline.entries import Amount, Length, Percent, Weight
 
 WeightUnit = Literal["kg", "lb"]
 LengthUnit = Literal["cm", "in"]
@@ -21,6 +21,7 @@ def _ordered(span: tuple[float, float]) -> tuple[float, float]:
 
 PercentRange = Annotated[tuple[Percent, Percent], AfterValidator(_ordered)]
 Positive = Annotated[float, Field(gt=0)]
+PerKg = Annotated[tuple[Positive, Positive], AfterValidator(_ordered)]
 
 
 class Profile(BaseModel):
@@ -40,3 +41,5 @@ class Profile(BaseModel):
     goal_bmi: Positive | None = None
     goal_body_fat: PercentRange | None = None
     lean_loss: PercentRange = (15, 25)
+    protein: PerKg = (1.8, 1.8)
+    fat_floor: Amount = 0.6
