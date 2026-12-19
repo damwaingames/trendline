@@ -151,6 +151,6 @@ Rough layout at 80x24, with made-up numbers. Each small widget has a graph like 
   Check: change one date without changing the usual week, add and remove a day type, and add, edit and remove a break. An overlapping break is refused with the reason. `days list` and `breaks list` agree with the screen, and home offers updated targets.
 - [x] **6j. Targets from a past date.** Working them out in the app, as `targets --from` does.
   Check: work out a past week and get the same numbers as `targets --from`. A missing food day is named and nothing is saved. A week that overlaps saved ones shows old and new, and saying no changes nothing.
-- [ ] **7. Ready for other people.** README with install, setup and the CSV template.
+- [x] **7. Ready for other people.** README with install, setup and the CSV template.
   Check: install from a clean clone with `uv tool install` and follow the README using made-up data. Search the tracked files and git history for real figures before the repo goes public.
 - [ ] **8. Delete this file.**

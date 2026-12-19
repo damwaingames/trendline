@@ -1,4 +1,5 @@
 from datetime import date
+from pathlib import Path
 
 import pytest
 from factories import day, macrofactor, workbook
@@ -225,3 +226,15 @@ def test_a_bad_file_is_explained_and_nothing_is_saved(
     assert isinstance(result.exception, SystemExit), result.exception
     assert name in result.output
     assert everything(data_dir) == []
+
+
+def test_the_csv_in_the_readme_can_be_imported(run, data_dir):
+    readme = Path(__file__).parents[1] / "README.md"
+    template = readme.read_text().partition("```csv\n")[2].partition("```")[0]
+    path = data_dir.parent / "template.csv"
+    path.write_text(template)
+
+    result = run("import", path)
+
+    assert result.exit_code == 0, result.output
+    assert {type(entry) for entry in everything(data_dir)} == set(KINDS)
