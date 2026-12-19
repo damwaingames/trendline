@@ -1,4 +1,4 @@
-Dialog, Remove {
+Dialog, Remove, Ask {
     align: center middle;
 }
 
@@ -49,6 +49,16 @@ DatePanel .field Label {
     width: 16;
 }
 
+/* A scale can have a long name. */
+DatePanel .extra Label {
+    width: auto;
+    min-width: 16;
+    max-width: 28;
+    padding: 0 1 0 0;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
 .help {
     width: 1fr;
     padding: 0 0 0 20;
@@ -73,6 +83,10 @@ DatePanel .field Label {
     height: auto;
     padding: 1 2;
     background: $surface;
+}
+
+.question Label {
+    width: 100%;
 }
 
 .question Horizontal {

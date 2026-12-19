@@ -24,7 +24,7 @@ A terminal app that turns raw weigh-ins and daily food totals into a trend weigh
 
 **Logging**
 - Everything can be logged in the app. The CLI is a shortcut.
-- Daily dialog: weight with its date (today), food and fibre with their own date (yesterday), any field blank. Measurements dialog: 13 fields and a date. "Save and next" moves on a day. Picking a date with data loads it for editing.
+- Daily dialog: weight with its date (today), food and fibre with their own date (yesterday), any field blank. Measurements dialog: 13 fields and a date. "Save and next" moves on a day. Picking a date with data loads it for editing, and asks first if that would replace what's been typed. A reading from another scale has its own field with that scale's name.
 - `log weight 90.1 30%`: today, body fat optional.
 - `log food 2400 180p 70f 250c 35fi`: yesterday, macros and fibre in any order, all optional.
 - `log all 90.1 30% 2400 180p 70f 250c`: weight and body fat today, food yesterday. The first plain number is weight, the second calories. The rest go in any order.
@@ -113,7 +113,7 @@ Rough layout at 80x24, with made-up numbers. Each small widget has a graph like 
 - Charts: one large chart at a time. Left and right change the stat. W switches between 1, 3 and 6 months, 1 year and everything, starting at 3 months. Breaks are shaded, and TDEE shows its range as a band.
 - Body: a table of measurements, ratios and BMI with the latest value and the change since the last and the first. Enter opens a row's chart. Dress and bra sizes can be turned on. The scale report goes below. Numbers only, with no healthy ranges or labels.
 - Plan: this week's days, the usual week with its day types, and breaks. Tab moves between them, Enter edits, N adds, and D removes after asking. Enter on a day in this week changes only that date.
-- Log: one row per day, newest first, with empty rows for missed days, except in gaps of over a year. A tick under M means that day has measurements. Enter opens that date's weight and food together. "Log a day" still pairs today's weight with yesterday's food. M opens that date's measurements. D lists the day's entries, and Enter removes the one picked. G goes to a date, adding rows if it's before the first entry. `[` goes back a month and `]` goes forward, stopping at each end.
+- Log: one row per day, newest first, with empty rows for missed days, except in gaps of over a year. A tick under M means that day has measurements. Enter opens that date's weight and food together. "Log a day" still pairs today's weight with yesterday's food. M opens that date's measurements. D lists the day's entries. Picking one asks before removing it, with its details. Only Y or the Yes button removes it, No is selected to start with, and N or Escape goes back to the list. G goes to a date, adding rows if it's before the first entry. `[` goes back a month and `]` goes forward, stopping at each end.
 
 ## Steps
 
@@ -141,7 +141,7 @@ Rough layout at 80x24, with made-up numbers. Each small widget has a graph like 
   Check: turn on body fat and a measurement, move one to the top, restart, and they stay. Every widget can be reached by scrolling at 80x24. Body fat ignores scale readings, and fibre has no mark until a target is set.
 - [x] **6e. The log.** One row per day, opening a day, removing from it, and jumping around.
   Check: a day with weight, food, two body fat readings and measurements is one row, and D removes only the one picked. Enter opens both dates on the row's date. Go to a missed day, fill it in, and move back a month.
-- [ ] **6f. Two fixes in the dialogs.** If the new date already has entries, ask before they replace what's been typed. No puts the old date back and keeps the typing. If it has none, the typing moves along without asking, as now. Also, a reading from another scale shows in its own field with that scale's name, next to the current scale's, and editing it keeps its scale.
+- [x] **6f. Two fixes in the dialogs.** If the new date already has entries, ask before they replace what's been typed. No puts the old date back and keeps the typing. If it has none, the typing moves along without asking, as now. Also, a reading from another scale shows in its own field with that scale's name, next to the current scale's, and editing it keeps its scale.
   Check: change the date after typing, answer both ways, and try an empty date. Nothing is asked when nothing was typed. Open a day with readings from two scales, change the old one, and the other stays the same.
 - [ ] **6g. Charts.** The full chart for every stat.
   Check: open a chart from a home widget, change the stat and the time range. Screenshots at both sizes with a break, a gap in the data, full history and none.

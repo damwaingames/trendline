@@ -1,7 +1,7 @@
 """How entries read to a person, on the command line and in the app."""
 
 from trendline.entries import BodyFat, Entry, Food, Measurements, WeighIn
-from trendline.profile import KG_PER, Profile
+from trendline.profile import CM_PER, KG_PER, Profile
 
 NUTRIENTS = [name for name in Food.model_fields if name.endswith("_g")]
 SOURCES = {"dexa": "DEXA", "eye": "estimate", "scale": "scale"}
@@ -60,3 +60,16 @@ def describe(entry: Entry, profile: Profile) -> str:
                 f"{value:g}{unit}" for value, unit in parts if value is not None
             )
     return "measurements"
+
+
+def describe_fully(entry: Entry, profile: Profile) -> str:
+    """With each measurement, which `describe` leaves out."""
+    if not isinstance(entry, Measurements):
+        return describe(entry, profile)
+    unit = profile.measurement_unit
+    taken = [
+        f"{label(name).lower()} {round(cm / CM_PER[unit], 2):g} {unit}"
+        for name in LENGTHS
+        if (cm := getattr(entry, name)) is not None
+    ]
+    return f"measurements ({', '.join(taken)})"

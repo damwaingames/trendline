@@ -8,7 +8,8 @@ from functools import partial
 from itertools import pairwise
 from math import ceil
 from textwrap import wrap
-from typing import ClassVar, get_args
+from time import monotonic
+from typing import ClassVar, Literal, get_args
 
 from rich.segment import Segment
 from rich.text import Text
@@ -33,7 +34,15 @@ from textual.widgets import (
     SelectionList,
 )
 
-from trendline.describe import LENGTHS, NUTRIENTS, describe, describe_day, ends, label
+from trendline.describe import (
+    LENGTHS,
+    NUTRIENTS,
+    describe,
+    describe_day,
+    describe_fully,
+    ends,
+    label,
+)
 from trendline.entries import (
     KINDS,
     BodyFat,
@@ -72,6 +81,12 @@ def months_away(day: dt.date, months: int) -> dt.date:
     """The same day of another month, or that month's last day if it's shorter."""
     year, month = divmod(day.year * 12 + day.month - 1 + months, 12)
     return dt.date(year, month + 1, min(day.day, monthrange(year, month + 1)[1]))
+
+
+def short_date(day: dt.date) -> str:
+    """Mon 10 Aug, with the year if it isn't this one."""
+    year = "" if day.year == dt.date.today().year else f" {day.year}"
+    return f"{day:%a} {day.day} {day:%b}{year}"
 
 
 SETTINGS = {
@@ -132,6 +147,36 @@ def read_setting(name: str, text: str, weight_unit: str, length_unit: str) -> ob
         case "scale":
             return text
     return number(text)
+
+
+class Ask(ModalScreen[bool]):
+    """A yes or no question. No is selected, so Enter on its own changes nothing."""
+
+    BINDINGS: ClassVar[list[BindingType]] = [
+        ("y,Y", "dismiss(True)", "Yes"),
+        ("n,N,escape", "dismiss(False)", "No"),
+    ]
+    AUTO_FOCUS = "#no"
+
+    def __init__(self, question: str) -> None:
+        super().__init__()
+        self.question = question
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="question"):
+            yield Label(self.question, markup=False)
+            with Horizontal():
+                yield Button("Yes Y", id="yes")
+                yield Button("No N", id="no")
+
+    def on_mount(self) -> None:
+        self.opened = monotonic()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        yes = event.button.id == "yes"
+        # The second click of a double click can land on Yes as the question opens.
+        if not yes or monotonic() - self.opened > 0.5:
+            self.dismiss(yes)
 
 
 class Dialog(ModalScreen[bool]):
@@ -222,6 +267,8 @@ class Box:
     entry: Callable[..., Entry]
     show: Callable[[Entry], str]
     read: Callable[[str], dict[str, float | None]]
+    # Hidden on dates that have nothing for it.
+    extra: bool = False
 
 
 def amount(title: str, name: str, entry: Callable[..., Entry], per: float = 1) -> Box:
@@ -235,7 +282,14 @@ def amount(title: str, name: str, entry: Callable[..., Entry], per: float = 1) -
     return Box(name.removesuffix("_kg").removesuffix("_cm"), title, entry, show, read)
 
 
-def body_fat(title: str, method: str, entry: Callable[..., Entry]) -> Box:
+def body_fat(
+    title: str,
+    name: str,
+    method: Literal["dexa", "eye", "scale"],
+    device: str = "",
+    *,
+    extra: bool = False,
+) -> Box:
     def show(found: Entry) -> str:
         match found:
             case BodyFat(low=float(low), high=float(high)):
@@ -246,7 +300,8 @@ def body_fat(title: str, method: str, entry: Callable[..., Entry]) -> Box:
         low, high = percent_range(text) if text else (None, None)
         return {"low": low, "high": high}
 
-    return Box(f"fat_{method}", title, partial(entry, method), show, read)
+    entry = partial(BodyFat, method=method, device=device)
+    return Box(name, title, entry, show, read, extra)
 
 
 class DatePanel(Vertical):
@@ -254,11 +309,10 @@ class DatePanel(Vertical):
 
     @dataclass
     class Moved(Message):
-        """Someone typed another date."""
+        """Someone typed another date, which isn't loaded yet."""
 
         panel: DatePanel
-        old: dt.date
-        new: dt.date
+        day: dt.date
 
     def __init__(
         self, title: str, date_id: str, day: dt.date, boxes: list[Box], store: Store
@@ -273,29 +327,42 @@ class DatePanel(Vertical):
             yield Label(self.title)
             yield Input(str(self.day), id=self.date_id, compact=True)
         for box in self.boxes:
-            with Horizontal(classes="field"):
-                yield Label(box.label)
+            kind = "field extra" if box.extra else "field"
+            with Horizontal(id=f"row_{box.id}", classes=kind):
+                yield Label(box.label, markup=False)
                 yield Input(id=box.id, compact=True)
 
     def on_mount(self) -> None:
         self.load(self.day)
 
-    def load(self, day: dt.date) -> bool:
+    def saved_on(self, day: dt.date) -> dict[str, str]:
+        """What each field shows for a date, or nothing if it has no entries."""
+        found = [self.store.find(box.entry(date=day)) for box in self.boxes]
+        return {
+            box.id: box.show(entry)
+            for box, entry in zip(self.boxes, found, strict=True)
+            if entry
+        }
+
+    def typed(self) -> set[str]:
+        """The fields that have been changed."""
+        return {
+            name
+            for name, text in self.loaded.items()
+            if self.query_one(f"#{name}", Input).value.strip() != text
+        }
+
+    def load(self, day: dt.date) -> None:
         """Show what a date has. With nothing there, keep what's been typed."""
-        try:
-            entries = [box.entry(date=day) for box in self.boxes]
-        except ValueError:
-            return False
-        shown = {}
-        for box, entry in zip(self.boxes, entries, strict=True):
-            found = self.store.find(entry)
-            shown[box.id] = box.show(found) if found else ""
-        for name, text in shown.items():
-            field = self.query_one(f"#{name}", Input)
-            if any(shown.values()) or field.value.strip() == self.loaded[name]:
-                field.value = text
-        self.day, self.loaded = day, shown
-        return True
+        saved = self.saved_on(day)
+        kept = set() if saved else self.typed()
+        self.day = day
+        self.loaded = {name: saved.get(name, "") for name in self.loaded}
+        for name in self.loaded.keys() - kept:
+            self.query_one(f"#{name}", Input).value = self.loaded[name]
+        for box in self.boxes:
+            shown = not box.extra or box.id in saved or box.id in kept
+            self.query_one(f"#row_{box.id}").display = shown
 
     def settle(self) -> None:
         """What's on screen is saved now, so nothing counts as typed."""
@@ -303,19 +370,21 @@ class DatePanel(Vertical):
             self.loaded[name] = self.query_one(f"#{name}", Input).value.strip()
 
     def move(self, day: dt.date) -> None:
-        if self.load(day):
-            self.query_one(f"#{self.date_id}", Input).value = str(day)
+        self.load(day)
+        self.show_date()
+
+    def show_date(self) -> None:
+        self.query_one(f"#{self.date_id}", Input).value = str(self.day)
 
     def on_input_changed(self, event: Input.Changed) -> None:
         if event.input.id != self.date_id:
             return
         try:
-            day = dt.date.fromisoformat(event.value)
+            day = WeighIn(date=dt.date.fromisoformat(event.value)).date
         except ValueError:
             return
-        old = self.day
-        if day != old and self.load(day):
-            self.post_message(self.Moved(self, old, day))
+        if day != self.day:
+            self.post_message(self.Moved(self, day))
 
     def changes(self) -> list[Entry]:
         day = dt.date.fromisoformat(self.query_one(f"#{self.date_id}", Input).value)
@@ -356,9 +425,29 @@ class EntriesDialog(Dialog):
     def on_date_panel_moved(self, event: DatePanel.Moved) -> None:
         """Food stays on the day before the weigh-in, unless it was moved away."""
         first, *others = self.panels
-        for panel in others:
-            if event.panel is first and panel.day == event.old - DAY:
-                panel.move(event.new - DAY)
+        moves = {event.panel: event.day}
+        if event.panel is first:
+            together = [panel for panel in others if panel.day == first.day - DAY]
+            moves |= dict.fromkeys(together, event.day - DAY)
+
+        def move(yes: bool | None) -> None:
+            if not yes:
+                event.panel.show_date()
+                return
+            for panel, day in moves.items():
+                panel.move(day)
+
+        taken = [
+            short_date(day)
+            for panel, day in moves.items()
+            if panel.typed() and panel.saved_on(day)
+        ]
+        if not taken:
+            move(True)
+            return
+        have = "already has entries" if len(taken) == 1 else "already have entries"
+        question = f"{' and '.join(taken)} {have}. Replace what you've typed?"
+        self.app.push_screen(Ask(question), move)
 
     def save(self) -> None:
         changed = [*panel.changes() for panel in self.panels]
@@ -375,31 +464,26 @@ class EntriesDialog(Dialog):
             return
         for panel in self.panels:
             panel.settle()
-            panel.move(panel.day + DAY)
+            if panel.day < dt.date.today():
+                panel.move(panel.day + DAY)
         self.focus_first()
 
 
-def daily_dialog(
-    store: Store, weighed: dt.date, eaten: dt.date, opened: Entry | None = None
-) -> EntriesDialog:
+def daily_dialog(store: Store, weighed: dt.date, eaten: dt.date) -> EntriesDialog:
     profile = store.profile()
     unit = profile.weight_unit
-
-    def reading(method: str, date: dt.date) -> Entry:
-        """An opened reading keeps its own device. Any other uses today's settings."""
-        device = profile.scale if method == "scale" else ""
-        match opened:
-            case BodyFat(date=day, method=kind) if (day, kind) == (date, method):
-                device = opened.device
-        return BodyFat.model_validate(
-            {"date": date, "method": method, "device": device}
-        )
-
+    scales = {fat.device for fat in store.all(BodyFat) if fat.method == "scale"}
     morning = [
         amount(f"Weight ({unit})", "weight_kg", WeighIn, KG_PER[unit]),
-        body_fat("Scale fat %", "scale", reading),
-        body_fat("DEXA fat %", "dexa", reading),
-        body_fat("Estimated fat %", "eye", reading),
+        body_fat("Scale fat %", "fat_scale", "scale", profile.scale),
+        *(
+            body_fat(
+                f"{name or 'Unnamed'} fat %", f"fat_{n}", "scale", name, extra=True
+            )
+            for n, name in enumerate(sorted(scales - {profile.scale}))
+        ),
+        body_fat("DEXA fat %", "fat_dexa", "dexa"),
+        body_fat("Estimated fat %", "fat_eye", "eye"),
     ]
     intake = [amount("Calories", "kcal", Food)]
     intake += [amount(f"{label(name)} (g)", name, Food) for name in NUTRIENTS]
@@ -526,7 +610,7 @@ class GoTo(Dialog):
 
 
 class Remove(ModalScreen[Entry | None]):
-    """A day's entries, to pick the one to remove."""
+    """A day's entries, to pick the one to remove. It asks before closing with one."""
 
     BINDINGS: ClassVar[list[BindingType]] = [("escape", "dismiss(None)", "Cancel")]
 
@@ -536,9 +620,7 @@ class Remove(ModalScreen[Entry | None]):
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="question"):
-            yield Label(
-                f"Remove which from {self.day:%a} {self.day}? Enter removes it."
-            )
+            yield Label(f"Remove which from {short_date(self.day)}?")
             yield OptionList(
                 *(Text(describe(entry, self.profile)) for entry in self.entries),
                 compact=True,
@@ -547,7 +629,17 @@ class Remove(ModalScreen[Entry | None]):
                 yield Button("Cancel Esc")
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
-        self.dismiss(self.entries[event.option_index])
+        if self.app.screen is not self:
+            return
+        entry = self.entries[event.option_index]
+        details = describe_fully(entry, self.profile)
+
+        def answered(yes: bool | None) -> None:
+            if yes:
+                self.dismiss(entry)
+
+        question = f"Remove {details} from {short_date(self.day)}?"
+        self.app.push_screen(Ask(question), answered)
 
     def on_button_pressed(self) -> None:
         self.dismiss(None)
@@ -813,15 +905,7 @@ class Log(Page):
         self.app.push_screen(Remove(self.day, entries, self.store.profile()), remove)
 
     def on_data_table_row_selected(self) -> None:
-        day, scale = self.day, self.store.profile().scale
-        readings = [
-            entry
-            for entry in self.logged.get(day, [])
-            if isinstance(entry, BodyFat) and entry.method == "scale"
-        ]
-        # This scale's reading if there is one, or another scale's.
-        opened = min(readings, key=lambda fat: fat.device != scale, default=None)
-        self.app.push_screen(daily_dialog(self.store, day, day, opened))
+        self.app.push_screen(daily_dialog(self.store, self.day, self.day))
 
 
 PAGES = {"home": Home, "charts": Page, "body": Page, "plan": Page, "log": Log}

@@ -128,7 +128,16 @@ def test_removing_takes_only_the_entry_that_was_picked(drive, settled, data_dir)
         await pilot.press("escape")
         assert "30 DEXA" in " ".join(rows(pilot)[2])
         place = next(n for n, text in enumerate(shown) if "DEXA" in text)
-        await pilot.press("d", *["down"] * place, "enter")
+        await pilot.press("d", *["down"] * place)
+        for no in ("enter", "n", "escape"):
+            await pilot.press("enter")
+            asked = str(pilot.app.screen.query(Label).first().render())
+            assert "30%" in asked
+            assert str(day.day) in asked
+            await pilot.pause(0.6)
+            await pilot.press(no)
+            assert dexa in pilot.app.store.on(day)
+        await pilot.press("enter", "y")
         assert "30 DEXA" not in " ".join(rows(pilot)[2])
 
     drive(steps)
@@ -157,7 +166,11 @@ def test_changing_the_date_never_copies_one_day_onto_another(drive, settled, dat
         await fill(pilot, weighed=str(days_ago(6)))
         assert weight.value == "78"
         await fill(pilot, weighed=str(second))
-        assert weight.value == "79"
+        await pilot.press("n")
+        assert (weight.value, dates(pilot)[0]) == ("78", str(days_ago(6)))
+        await fill(pilot, weighed=str(second))
+        await pilot.press("y")
+        assert (weight.value, dates(pilot)[0]) == ("79", str(second))
         await pilot.press("ctrl+s")
 
     drive(steps)
@@ -236,25 +249,38 @@ def test_changing_one_setting_leaves_the_rest_exact(drive, run, data_dir):
         assert store.profile() == before.model_copy(update=changed)
 
 
-def test_an_old_scale_is_only_used_for_the_reading_that_was_opened(
-    drive, settled, data_dir
-):
-    old = BodyFat(date=days_ago(2), method="scale", device="Gym", low=33, high=33)
+def test_each_scale_has_its_own_field(drive, settled, data_dir):
+    day = days_ago(2)
+    old = BodyFat(date=day, method="scale", device="Gym", low=33, high=33)
     with Store(data_dir) as store:
-        store.save(old)
+        store.save(old, old.model_copy(update={"device": "Bathroom", "low": 30}))
+
+    def shown(pilot):
+        fields = [field for field in pilot.app.screen.query(".field") if field.display]
+        return {
+            str(field.query_one(Label).render()): field.query_one(Input)
+            for field in fields
+        }
 
     async def steps(pilot):
         await pilot.press("5", "down", "down", "enter")
-        await fill(pilot, fat_scale="31")
+        (gym,) = [field for name, field in shown(pilot).items() if "Gym" in name]
+        assert gym.value == "33"
+        gym.value = "31"
         await pilot.press("ctrl+n")
+        assert not [name for name in shown(pilot) if "Gym" in name]
         await fill(pilot, fat_scale="32")
         await pilot.press("ctrl+s")
 
     drive(steps)
 
     with Store(data_dir) as store:
-        readings = [(fat.date, fat.device, fat.low) for fat in store.all(BodyFat)]
-    assert readings == [(days_ago(2), "Gym", 31), (days_ago(1), "Bathroom", 32)]
+        readings = {(fat.date, fat.device): fat.low for fat in store.all(BodyFat)}
+    assert readings == {
+        (day, "Gym"): 31,
+        (day, "Bathroom"): 30,
+        (days_ago(1), "Bathroom"): 32,
+    }
 
 
 @pytest.mark.parametrize(
@@ -439,9 +465,63 @@ def test_a_mistyped_year_adds_one_row_that_can_be_removed(drive, settled, data_d
         await pilot.press("ctrl+s", "5")
         assert len(rows(pilot)) == 3
         await pilot.press("end", "down", "down", "d", "enter")
+        await pilot.pause(0.6)
+        await pilot.click("#yes")
         assert len(rows(pilot)) == 2
 
     drive(steps)
 
     with Store(data_dir) as store:
         assert store.weights() == {days_ago(1): 80}
+
+
+def test_food_that_moves_with_the_weigh_in_also_asks(drive, settled, data_dir):
+    with Store(data_dir) as store:
+        store.save(Food(date=days_ago(6), kcal=1800))
+
+    async def steps(pilot):
+        await pilot.press("l")
+        await fill(pilot, weight="80", kcal="2000", weighed=str(days_ago(5)))
+        await pilot.press("n")
+        assert dates(pilot) == [str(days_ago(0)), str(days_ago(1))]
+        await pilot.press("ctrl+s")
+
+    drive(steps)
+
+    with Store(data_dir) as store:
+        assert store.weights() == {days_ago(0): 80}
+        assert store.calories() == {days_ago(6): 1800, days_ago(1): 2000}
+
+
+def test_a_double_click_in_the_list_does_not_also_say_yes(drive, settled, data_dir):
+    day = days_ago(0)
+    weight, scale, dexa, *_ = a_full_day(day)
+    with Store(data_dir) as store:
+        store.save(weight, scale, dexa)
+
+    async def steps(pilot):
+        await pilot.press("5", "d")
+        listed = pilot.app.screen.query_one(OptionList).region
+        last = (listed.x + 4, listed.y + 2)
+        await pilot.click(offset=last)
+        assert pilot.app.screen.query_one("#yes").region.contains(*last)
+        await pilot.click(offset=last)
+        await pilot.pause()
+        assert len(pilot.app.store.on(day)) == 3
+
+    drive(steps)
+
+
+def test_save_and_next_leaves_a_date_that_is_already_today(drive, settled, data_dir):
+    async def steps(pilot):
+        await pilot.press("l")
+        await fill(pilot, weighed=str(days_ago(1)), eaten=str(days_ago(0)))
+        await fill(pilot, kcal="2000")
+        await pilot.press("ctrl+n")
+        await pilot.pause()
+        assert dates(pilot) == [str(days_ago(0))] * 2
+
+    drive(steps)
+
+    with Store(data_dir) as store:
+        assert store.calories() == {days_ago(0): 2000}
