@@ -7,8 +7,11 @@ from math import floor
 from statistics import fmean
 from typing import ClassVar, Literal
 
+from rich.style import Style
+from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import BindingType
+from textual.color import Color
 from textual.containers import VerticalScroll
 from textual.widgets import DataTable, Label
 
@@ -21,7 +24,7 @@ from trendline.profile import Profile
 from trendline.stats import NO_WEIGHT, TITLES, Measured, read_measured
 from trendline.store import Store
 from trendline.targets import latest_reading, lean_at, weight_on
-from trendline.week import read_trend
+from trendline.week import phase_on, read_trend
 
 # The least chest, waist and hip for each UK dress size, in inches.
 DRESSES = {
@@ -46,7 +49,7 @@ DRESSES = {
 CUPS = ("AA", "A", "B", "C", "D", "DD", "E", "F", "FF", "G", "GG", "H", "HH", "J")
 
 
-# A gap that changes by less than this many points hasn't really changed.
+# A reading or a gap that changes by less than this many points hasn't really moved.
 SAME = 0.5
 
 
@@ -90,6 +93,19 @@ class Compared:
     estimate: tuple[float, float]
     # How far over each DEXA the nearest reading was, if there was one that week.
     dexas: list[tuple[dt.date, float]]
+
+    @property
+    def moves(self) -> tuple[float, float]:
+        """How far the scale and the estimate moved, rounded as they're shown."""
+        scale, estimate = (
+            round(now - then, 1) + 0.0 for then, now in (self.scale, self.estimate)
+        )
+        return scale, estimate
+
+    @property
+    def wrong_way(self) -> bool:
+        scale, estimate = self.moves
+        return scale * estimate < 0 and min(abs(scale), abs(estimate)) >= SAME
 
     @property
     def gaps(self) -> tuple[float, float]:
@@ -176,11 +192,15 @@ def scale_lines(one: Compared) -> list[str]:
         lines.append("  Needs readings at least two weeks apart.")
     else:
         moves = (
-            f"{title} {then:.1f} to {now:.1f} ({round(now - then, 1) + 0.0:+.1f})"
-            for title, (then, now) in (("Scale", one.scale), ("estimate", one.estimate))
+            f"{title} {then:.1f} to {now:.1f} ({moved:+.1f})"
+            for title, (then, now), moved in zip(
+                ("Scale", "estimate"), (one.scale, one.estimate), one.moves, strict=True
+            )
         )
         before, now = map(off_by, one.gaps)
         lines.append(f"  {', '.join(moves)}")
+        if one.wrong_way:
+            lines.append("  The scale moved the wrong way.")
         lines.append(f"  {VERDICTS[one.gap]}: it was {before}, and is now {now}.")
     if one.dexas:
         checks = ", ".join(f"{off_by(gap)} on {date_of(day)}" for day, gap in one.dexas)
@@ -207,14 +227,19 @@ def scale_report(
     return "\n".join(lines)
 
 
-def cells(measured: Measured) -> tuple[str, ...]:
+def cells(measured: Measured, rise: Style, fall: Style) -> tuple[str | Text, ...]:
     """The latest value, how far it has moved, and its date."""
+
+    def change(place: int) -> Text:
+        moved = measured.change_from(place)
+        if not moved:
+            return Text("0")
+        return Text(measured.signed(moved), rise if moved > 0 else fall)
+
     if not measured.values:
         return "", "", "", measured.needs
     day, now = measured.values[-1]
-    changes = ["", ""]
-    if len(measured.values) > 1:
-        changes = [measured.change_from(-2), measured.change_from(0)]
+    changes = [change(-2), change(0)] if len(measured.values) > 1 else ["", ""]
     return measured.show(now), *changes, date_of(day)
 
 
@@ -246,6 +271,9 @@ class Body(Page):
         with VerticalScroll(id="scales"):
             yield Label(markup=False)
 
+    def on_mount(self) -> None:
+        self.app.theme_changed_signal.subscribe(self, lambda _: self.reload())
+
     def on_screen_resume(self) -> None:
         self.reload()
 
@@ -253,8 +281,15 @@ class Body(Page):
         history, _ = read_trend(self.store)
         report = scale_report(self.store.profile(), history, self.store.all(BodyFat))
         self.query_one("#scales Label", Label).update(report)
+        green, red = (
+            Style(color=Color.parse(self.app.theme_variables[name]).rich_color)
+            for name in ("text-success", "text-error")
+        )
+        phase = phase_on(self.store, dt.date.today())[0].phase
+        colours = {"cutting": (red, green), "bulking": (green, red)}
+        rise, fall = colours.get(phase or "", (Style(), Style()))
         rows = [
-            (name, TITLES[name], *cells(measured))
+            (name, TITLES[name], *cells(measured, rise, fall))
             for name, measured in read_measured(self.store, history).items()
         ]
         if self.store.profile().sizes:

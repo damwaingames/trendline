@@ -193,10 +193,13 @@ class Measured:
     def show(self, value: float) -> str:
         return f"{value:.{self.places}f}{self.unit}"
 
-    def change_from(self, place: int) -> str:
-        """How far the latest value is from another one."""
+    def change_from(self, place: int) -> float:
+        """How far the latest value is from another one, rounded as it's shown."""
         moved = self.values[-1][1] - self.values[place][1]
-        return f"{round(moved, self.places) + 0.0:+.{self.places}f}"
+        return round(moved, self.places) + 0.0
+
+    def signed(self, change: float) -> str:
+        return f"{change:+.{self.places}f}"
 
 
 def ratio(top: float | None, bottom: float | None) -> float | None:
@@ -250,7 +253,9 @@ def measurement(name: str, measured: Measured, days: Days | None) -> Stat:
         return Stat(title, needs=measured.needs)
     last, now = found[-1]
     value = measured.show(now)
-    note = f"change {measured.change_from(-2)}" if len(found) > 1 else ""
+    note = ""
+    if len(found) > 1:
+        note = f"change {measured.signed(measured.change_from(-2))}"
     if days is None:
         days, values = zip(*found[-7:], strict=True)
     else:

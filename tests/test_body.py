@@ -4,7 +4,7 @@ import pytest
 from factories import JAN, in_inches, reading, scale_reading, steady_loss
 from textual.widgets import DataTable
 
-from trendline.body import bra_size, compare_scales, dress_size
+from trendline.body import bra_size, compare_scales, dress_size, scale_lines
 from trendline.entries import BodyFat, Measurements, WeighIn
 from trendline.profile import Profile
 from trendline.store import Store
@@ -167,3 +167,78 @@ def test_the_scale_report_compares_once_there_is_a_dexa(drive, settled, data_dir
     with Store(data_dir) as store:
         store.save(BodyFat(date=days_ago(58), method="dexa", low=38, high=38))
     drive(compared)
+
+
+def hue(cell):
+    """Green, red, or nothing for a cell in the table's usual colour."""
+    if not cell.style:
+        return ""
+    red, green, _ = cell.style.color.get_truecolor()
+    return "green" if green > red else "red"
+
+
+@pytest.mark.parametrize(
+    ("phase", "down", "up"),
+    [
+        pytest.param("cutting", "green", "red", id="cutting"),
+        pytest.param("bulking", "red", "green", id="bulking"),
+        pytest.param("maintenance", "", "", id="maintenance"),
+        pytest.param(None, "", "", id="not set"),
+    ],
+)
+def test_changes_are_coloured_by_phase(drive, data_dir, phase, down, up):
+    with Store(data_dir) as store:
+        store.save_profile(Profile(phase=phase))
+        for n, waist, hip in ((30, 90, 100), (1, 88, 101)):
+            store.save(
+                Measurements(
+                    date=days_ago(n), waist_cm=waist, hip_cm=hip, neck_cm=35 + n / 1000
+                )
+            )
+
+    async def steps(pilot):
+        await pilot.press("3")
+        listed = pilot.app.screen.query_one(DataTable)
+        falls, rises = (listed.get_row(name)[2:4] for name in ("waist_cm", "hip_cm"))
+        assert [str(cell) for cell in (*falls, *rises)] == ["-2.0"] * 2 + ["+1.0"] * 2
+        assert [hue(cell) for cell in (*falls, *rises)] == [down] * 2 + [up] * 2
+        same = listed.get_row("neck_cm")[2]
+        assert (str(same), hue(same)) == ("0", "")
+
+    drive(steps)
+
+
+def test_changes_follow_a_new_theme(drive, data_dir):
+    with Store(data_dir) as store:
+        store.save_profile(Profile(phase="cutting"))
+        for n in (30, 1):
+            store.save(Measurements(date=days_ago(n), waist_cm=80 + n))
+
+    async def steps(pilot):
+        await pilot.press("3")
+        listed = pilot.app.screen.query_one(DataTable)
+        dark = listed.get_row("waist_cm")[2].style
+        pilot.app.theme = "textual-light"
+        await pilot.pause()
+        assert listed.get_row("waist_cm")[2].style != dark
+
+    drive(steps)
+
+
+@pytest.mark.parametrize(
+    ("last", "wrong"),
+    [
+        pytest.param(36, True, id="up"),
+        pytest.param(35.5, True, id="up by just enough"),
+        pytest.param(35.4, False, id="hardly up"),
+        pytest.param(34, False, id="down as well"),
+    ],
+)
+def test_a_scale_that_rises_while_the_estimate_falls_moved_the_wrong_way(last, wrong):
+    readings = [
+        reading(0, "dexa", 40, 40),
+        *(scale_reading(n, 35 if n < 50 else last) for n in range(101)),
+    ]
+    (found,) = compare_scales(Profile(), steady_loss(), readings, readings[0])
+    before_gap, _ = "\n".join(scale_lines(found)).split("gap")
+    assert ("wrong way" in before_gap) == wrong
