@@ -4,6 +4,7 @@ from itertools import pairwise
 
 import pytest
 from factories import save_week
+from textual.widgets import Input
 
 from trendline.charts import BAND
 from trendline.entries import Food, Measurements, WeighIn
@@ -45,6 +46,22 @@ def test_a_widget_opens_its_chart_then_keys_change_the_stat_and_time(
             await pilot.press("w")
             shown.append(readings())
         assert shown == [3, 4, 5, 6, 2, 3]
+
+    drive(steps)
+
+
+def test_food_logged_from_a_chart_shows_on_it(drive, settled, data_dir):
+    with Store(data_dir) as store:
+        store.save(Food(date=days_ago(2), kcal=2000))
+
+    async def steps(pilot):
+        await pilot.press("down", "right", "enter")
+        assert "2000 kcal" in chart(pilot)
+        await pilot.press("l")
+        pilot.app.screen.query_one("#kcal", Input).value = "3000"
+        await pilot.press("ctrl+s")
+        await pilot.pause()
+        assert "2500 kcal" in chart(pilot)
 
     drive(steps)
 

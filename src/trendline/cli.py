@@ -462,9 +462,10 @@ def need_weight(history: list[Estimate]) -> None:
 def show_trend(ctx: typer.Context) -> None:
     """Your trend weight and TDEE, from your own weigh-ins and calories."""
     with input_errors(), Store(ctx.obj) as store:
-        history, has_tdee = read_trend(store)
+        records = store.read()
+        history, has_tdee = read_trend(records)
         need_weight(history)
-        now, unit = history[-1], store.profile().weight_unit
+        now, unit = history[-1], records.profile.weight_unit
         typer.echo(
             f"Trend weight on {now.date}: {now.weight_kg / KG_PER[unit]:.1f} {unit}"
         )
@@ -684,12 +685,13 @@ def show_targets(
     if today > dt.date.today():
         raise typer.BadParameter(f"{today} is in the future")
     with input_errors(), Store(ctx.obj) as store:
-        if start and (gaps := missing_for(store, today)):
+        records = store.read()
+        if start and (gaps := missing_for(records, today)):
             typer.echo("Nothing was saved. Log these first:", err=True)
             for gap in gaps:
                 typer.echo(f"  {gap}", err=True)
             raise typer.Exit(1)
-        found = past_week(store, today) if start else this_week(store, today)
+        found = past_week(records, today) if start else this_week(records, today)
         profile, coming = found.profile, found.rest
         resting = coming is not None and coming.first <= today
         if found.missing:
@@ -703,9 +705,9 @@ def show_targets(
             raise typer.Exit(1)
         if found.offer:
             if start:
-                confirm_replacing(week, store.targets())
+                confirm_replacing(week, records.given)
             store.save_target(week)
-        history, rests = found.history, store.breaks()
+        history, rests = found.history, records.breaks
         given = {day: last for day, last in store.targets().items() if day <= today}
         lean, aims = weight_basis(found, week)
 

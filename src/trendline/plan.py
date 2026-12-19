@@ -22,7 +22,8 @@ from trendline.planning import (
     weekday,
     weekdays_of,
 )
-from trendline.profile import WEEKDAYS
+from trendline.profile import WEEKDAYS, Profile
+from trendline.records import Records
 from trendline.report import needed, past
 from trendline.store import Store
 from trendline.targets import Break, calories_on, week_extras, week_of
@@ -133,9 +134,10 @@ class PastWeek(Form):
 
     def save(self) -> None:
         start = not_in_future(read_date(self.typed("start")))
-        if gaps := missing_for(self.store, start):
+        records = self.store.read()
+        if gaps := missing_for(records, start):
             raise ValueError(f"Log these first: {', '.join(gaps)}.")
-        self.found = past_week(self.store, start)
+        self.found = past_week(records, start)
         if needs := needed(self.found):
             raise ValueError(needs[0])
 
@@ -180,14 +182,15 @@ class Plan(Page):
         self.reload()
 
     def reload(self) -> None:
-        self.show_week()
-        self.show_types()
-        self.show_breaks()
+        records = self.store.read()
+        self.show_week(records)
+        self.show_types(records.profile)
+        self.show_breaks(records.breaks)
 
-    def show_week(self) -> None:
+    def show_week(self, records: Records) -> None:
         """The seven days that today is in, counted from when targets were given."""
-        today, profile = dt.date.today(), self.store.profile()
-        given, changed = self.store.targets(), self.store.changed_days()
+        today, profile = dt.date.today(), records.profile
+        given, changed = records.given, records.changed
         start = today - (today - (week_of(today, given) or today)).days % 7 * DAY
         rows = []
         for day, name, _ in week_extras(profile, start, changed):
@@ -199,12 +202,11 @@ class Plan(Page):
         refill(
             self.query_one("#week", DataTable), ["This week", "Type", "Calories"], rows
         )
-        offer = this_week(self.store, today).offer
+        offer = this_week(records, today).offer
         hint = "Home has new targets to accept" if offer else self.SUB_TITLE or ""
         self.query_one("#hint", Label).update(hint)
 
-    def show_types(self) -> None:
-        profile = self.store.profile()
+    def show_types(self, profile: Profile) -> None:
         rows = []
         for name, extra in profile.day_types.items():
             usual = " ".join(weekdays_of(profile, name)).title()
@@ -213,9 +215,9 @@ class Plan(Page):
         columns = [title, "Extra calories", "Usually on"]
         refill(self.query_one("#types", DataTable), columns, rows)
 
-    def show_breaks(self) -> None:
+    def show_breaks(self, breaks: list[Break]) -> None:
         """Newest first, so a long history doesn't hide what's planned."""
-        self.breaks = {str(rest.first): rest for rest in reversed(self.store.breaks())}
+        self.breaks = {str(rest.first): rest for rest in reversed(breaks)}
         rows = [
             (key, short_date(first), short_date(last), str((last - first).days + 1))
             for key, (first, last) in self.breaks.items()
@@ -274,7 +276,7 @@ class Plan(Page):
                     self.store.save_target(week)
                     self.reload()
 
-            question = past(form.found, week, self.store.targets())
+            question = past(form.found, week)
             self.app.push_screen(Ask(question), save)
 
         self.app.push_screen(form, ask)

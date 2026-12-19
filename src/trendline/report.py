@@ -5,7 +5,7 @@ from operator import itemgetter
 from textwrap import wrap
 
 from trendline.describe import SOURCES, ends, wanted
-from trendline.store import Store
+from trendline.records import Records
 from trendline.targets import (
     BREAK_DUE,
     BREAK_OVERDUE,
@@ -88,7 +88,7 @@ def needed(found: ThisWeek) -> list[str]:
     return []
 
 
-def this_weeks_targets(found: ThisWeek, breaks: list[Break]) -> Section:
+def this_weeks_targets(found: ThisWeek) -> Section:
     old, new = found.saved, found.offer
     week = new or old
     if needs := needed(found):
@@ -102,7 +102,7 @@ def this_weeks_targets(found: ThisWeek, breaks: list[Break]) -> Section:
             more = week.kcal - found.before.kcal
             than = f"{abs(more)} {'more' if more > 0 else 'less'} than before"
             lines.append(than if more else "Same as before")
-        lines += why(found.before, week, breaks)
+        lines += why(found.before, week, found.records.breaks)
     if new:
         lines.append("a to accept")
     return ["THIS WEEK", *lines]
@@ -159,12 +159,13 @@ def overlaps(week: Week, given: dict[dt.date, Week]) -> list[str]:
     return lines
 
 
-def past(found: ThisWeek, week: Week, given: dict[dt.date, Week]) -> str:
+def past(found: ThisWeek, week: Week) -> str:
     """A past week's targets, and what saving them would replace."""
     lines = [f"Week from {week.start}: {week.kcal} kcal a day"]
     if week.limit:
         lines.append(LIMITS[week.limit])
-    return "\n".join([*lines, *food(found), "", *overlaps(week, given), "Save it?"])
+    replaced = overlaps(week, found.records.given)
+    return "\n".join([*lines, *food(found), "", *replaced, "Save it?"])
 
 
 def rate(found: ThisWeek) -> Section:
@@ -188,13 +189,8 @@ def rate(found: ThisWeek) -> Section:
     return lines
 
 
-def rests(
-    found: ThisWeek,
-    breaks: list[Break],
-    given: dict[dt.date, Week],
-    today: dt.date,
-) -> Section:
-    coming = found.rest
+def rests(found: ThisWeek) -> Section:
+    today, coming, breaks = found.day, found.rest, found.records.breaks
     if coming and coming.first <= today:
         return ["BREAK", f"On one until {coming.last.day} {coming.last:%b}"]
     over = [rest.last for rest in breaks if rest.last < today]
@@ -208,16 +204,16 @@ def rests(
             f"Next {coming.first.day}{month} to {coming.last.day} {coming.last:%b}"
         )
     elif found.history and found.profile.phase == "cutting":
-        weeks = weeks_cutting(found.history, breaks, given, today)
+        weeks = weeks_cutting(found.history, breaks, found.records.given, today)
         if weeks >= BREAK_DUE:
             how = "overdue" if weeks >= BREAK_OVERDUE else "due"
             lines.append(f"One is {how}, after {weeks} weeks of cutting")
     return ["BREAK", *(lines or ["None so far"])]
 
 
-def missing_days(store: Store, today: dt.date) -> Section:
+def missing_days(records: Records, today: dt.date) -> Section:
     """Days with nothing logged out of the last 7, not counting today."""
-    logged = {"food": store.calories(), "weight": store.weights()}
+    logged = {"food": records.calories, "weight": records.weights}
     began = min((day for days in logged.values() for day in days), default=today)
     week = [today - dt.timedelta(days=ago) for ago in range(1, 8)]
     counts = {
@@ -228,14 +224,13 @@ def missing_days(store: Store, today: dt.date) -> Section:
     return ["DAYS MISSING IN LAST 7", found.capitalize()] if found else []
 
 
-def read_report(store: Store, found: ThisWeek, today: dt.date) -> list[Section]:
-    breaks = store.breaks()
+def read_report(found: ThisWeek) -> list[Section]:
     sections = [
-        this_weeks_targets(found, breaks),
+        this_weeks_targets(found),
         food(found),
         rate(found),
-        rests(found, breaks, store.targets(), today),
-        missing_days(store, today),
+        rests(found),
+        missing_days(found.records, found.day),
     ]
     return [section for section in sections if section]
 

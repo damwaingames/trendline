@@ -247,25 +247,22 @@ class Charts(Page):
         yield Chart(id="chart")
 
     def on_screen_resume(self) -> None:
-        self.today = dt.date.today()
-        self.found = this_week(self.store, self.today)
-        self.query_one(Chart).breaks = self.store.breaks()
+        self.found = this_week(self.store.read(), dt.date.today())
+        self.query_one(Chart).breaks = self.found.records.breaks
         self.read()
 
     def read(self) -> None:
         """Work out every stat for the chosen time."""
-        self.stats = read_stats(
-            self.store, self.found, self.today, self.count(), all_daily=True
-        )
+        self.stats = read_stats(self.found, self.count(), all_daily=True)
         self.query_one("#hint", Label).update(self.time)
         self.show(self.stat)
 
     def count(self) -> int:
         """How many days the chart covers."""
-        months = TIMES[self.time]
+        today, months = self.found.day, TIMES[self.time]
         if months:
-            return (self.today - months_away(self.today, -months)).days
-        return (self.today - self.store.first_day(self.today)).days + 1
+            return (today - months_away(today, -months)).days
+        return (today - (self.found.records.first_day or today)).days + 1
 
     def show(self, name: str) -> None:
         self.stat = name
@@ -273,7 +270,7 @@ class Charts(Page):
             self.query_one(Chart).stat = self.stats[name]
 
     def action_stat(self, by: int) -> None:
-        chosen = self.store.profile().widgets
+        chosen = self.found.records.profile.widgets
         names = [*chosen, *(name for name in TITLES if name not in chosen)]
         self.show(names[(names.index(self.stat) + by) % len(names)])
 

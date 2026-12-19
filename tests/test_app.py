@@ -68,8 +68,8 @@ def test_a_weeks_backlog_goes_in_day_by_day(drive, settled, data_dir):
     drive(steps)
 
     with Store(data_dir) as store:
-        assert store.weights() == {days_ago(6 - n): 80.5 + n for n in range(7)}
-        assert store.calories() == {days_ago(7 - n): 2000 + n for n in range(7)}
+        assert store.read().weights == {days_ago(6 - n): 80.5 + n for n in range(7)}
+        assert store.read().calories == {days_ago(7 - n): 2000 + n for n in range(7)}
 
 
 def test_clearing_a_macro_empties_only_that_one(drive, settled, data_dir):
@@ -176,7 +176,7 @@ def test_changing_the_date_never_copies_one_day_onto_another(drive, settled, dat
     drive(steps)
 
     with Store(data_dir) as store:
-        assert store.weights() == {first: 80, second: 79}
+        assert store.read().weights == {first: 80, second: 79}
 
 
 def test_measurements_are_entered_then_edited(drive, data_dir):
@@ -227,7 +227,7 @@ def test_a_mistake_keeps_the_dialog_open_and_saves_nothing(
     drive(steps)
 
     with Store(data_dir) as store:
-        assert store.weights() == {}
+        assert store.read().weights == {}
 
 
 def test_changing_one_setting_leaves_the_rest_exact(drive, run, data_dir):
@@ -397,7 +397,7 @@ def test_going_to_a_missed_day_and_filling_it_in(drive, settled, data_dir):
     drive(steps)
 
     with Store(data_dir) as store:
-        assert store.weights() == {missed: 85, days_ago(3): 80}
+        assert store.read().weights == {missed: 85, days_ago(3): 80}
 
 
 def test_brackets_move_a_month_and_stop_at_each_end(drive, settled, data_dir):
@@ -472,7 +472,7 @@ def test_a_mistyped_year_adds_one_row_that_can_be_removed(drive, settled, data_d
     drive(steps)
 
     with Store(data_dir) as store:
-        assert store.weights() == {days_ago(1): 80}
+        assert store.read().weights == {days_ago(1): 80}
 
 
 def test_food_that_moves_with_the_weigh_in_also_asks(drive, settled, data_dir):
@@ -489,8 +489,8 @@ def test_food_that_moves_with_the_weigh_in_also_asks(drive, settled, data_dir):
     drive(steps)
 
     with Store(data_dir) as store:
-        assert store.weights() == {days_ago(0): 80}
-        assert store.calories() == {days_ago(6): 1800, days_ago(1): 2000}
+        assert store.read().weights == {days_ago(0): 80}
+        assert store.read().calories == {days_ago(6): 1800, days_ago(1): 2000}
 
 
 def test_a_double_click_in_the_list_does_not_also_say_yes(drive, settled, data_dir):
@@ -524,7 +524,7 @@ def test_save_and_next_leaves_a_date_that_is_already_today(drive, settled, data_
     drive(steps)
 
     with Store(data_dir) as store:
-        assert store.calories() == {days_ago(0): 2000}
+        assert store.read().calories == {days_ago(0): 2000}
 
 
 def test_a_settings_help_text_shows_with_its_field(drive, settled):

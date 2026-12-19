@@ -7,7 +7,7 @@ from operator import attrgetter
 from statistics import fmean
 
 from trendline.describe import LENGTHS, NUTRIENTS, date_of, ends, label, wanted
-from trendline.entries import BodyFat, Food, Measurements
+from trendline.entries import BodyFat, Measurements
 from trendline.estimate import Estimate
 from trendline.graph import (
     Cell,
@@ -23,7 +23,7 @@ from trendline.graph import (
     spread,
 )
 from trendline.profile import CM_PER, KG_PER, Profile
-from trendline.store import Store
+from trendline.records import Records
 from trendline.targets import LeanMass, calories_on, lean_mass, macros, week_of
 from trendline.week import ThisWeek, per_kg_by_week
 
@@ -217,15 +217,14 @@ def ratio(top: float | None, bottom: float | None) -> float | None:
     return top / bottom if top and bottom else None
 
 
-def read_measured(store: Store, history: list[Estimate]) -> dict[str, Measured]:
+def read_measured(records: Records, history: list[Estimate]) -> dict[str, Measured]:
     """BMI, the ratios and each measurement, in the units from settings."""
-    profile, taken, weighed = store.profile(), store.all(Measurements), store.weights()
-    height, unit = profile.height_cm, profile.measurement_unit
+    height, unit = records.profile.height_cm, records.profile.measurement_unit
 
     def each(
         value: Callable[[Measurements], float | None],
     ) -> list[tuple[dt.date, float]]:
-        found = [(entry.date, value(entry)) for entry in taken]
+        found = [(entry.date, value(entry)) for entry in records.measurements]
         return [(day, amount) for day, amount in found if amount is not None]
 
     def length(name: str) -> Measured:
@@ -236,7 +235,7 @@ def read_measured(store: Store, history: list[Estimate]) -> dict[str, Measured]:
     bmi = [
         (day.date, day.weight_kg / (height / 100) ** 2)
         for day in history
-        if height and day.date in weighed
+        if height and day.date in records.weights
     ]
     hips = each(lambda entry: ratio(entry.waist_cm, entry.hip_cm))
     heights = each(lambda entry: ratio(entry.waist_cm, height))
@@ -300,9 +299,10 @@ def day_targets(
     }
 
 
-def food(store: Store, found: ThisWeek, today: dt.date, count: int) -> dict[str, Stat]:
-    profile, given, changed = store.profile(), store.targets(), store.changed_days()
-    per_kg = per_kg_by_week(found, given)
+def food(found: ThisWeek, count: int) -> dict[str, Stat]:
+    records, today = found.records, found.day
+    profile, given, changed = records.profile, records.given, records.changed
+    per_kg = per_kg_by_week(found)
 
     def targets_on(day: dt.date, kcal: int | None) -> dict[str, tuple[float, ...]]:
         week = week_of(day, given)
@@ -313,7 +313,7 @@ def food(store: Store, found: ThisWeek, today: dt.date, count: int) -> dict[str,
 
     days = days_to(today - dt.timedelta(days=1), count)
     then = [targets_on(day, calories_on(day, profile, given, changed)) for day in days]
-    eaten = {entry.date: entry for entry in store.all(Food)}
+    eaten = {entry.date: entry for entry in records.food}
     stats = {}
     for name in ("kcal", *NUTRIENTS):
         unit = "kcal" if name == "kcal" else "g"
@@ -337,26 +337,22 @@ def food(store: Store, found: ThisWeek, today: dt.date, count: int) -> dict[str,
 
 
 def read_stats(
-    store: Store,
-    found: ThisWeek,
-    today: dt.date,
-    count: int,
-    *,
-    all_daily: bool = False,
+    found: ThisWeek, count: int, *, all_daily: bool = False
 ) -> dict[str, Stat]:
     """Every stat over the last `count` days.
 
     Measurements show the last few instead, unless they're `all_daily`.
     """
-    history, days = found.history, days_to(today, count)
-    unit, placed = store.profile().weight_unit, days if all_daily else None
+    records, history = found.records, found.history
+    days = days_to(found.day, count)
+    unit, placed = records.profile.weight_unit, days if all_daily else None
     return {
-        "weight": weight(history, store.weights(), unit, days),
+        "weight": weight(history, records.weights, unit, days),
         "tdee": tdee(history, found.has_tdee, days),
-        "body_fat": body_fat(store.profile(), history, store.all(BodyFat), days),
-        **food(store, found, today, count),
+        "body_fat": body_fat(records.profile, history, records.body_fat, days),
+        **food(found, count),
         **{
             name: measurement(name, measured, placed)
-            for name, measured in read_measured(store, history).items()
+            for name, measured in read_measured(records, history).items()
         },
     }
