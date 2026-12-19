@@ -1,11 +1,12 @@
 """What each stat shows on home: its latest value, a note and a graph."""
 
 import datetime as dt
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from operator import attrgetter
 from statistics import fmean
 
-from trendline.describe import LENGTHS, NUTRIENTS, ends, label
+from trendline.describe import LENGTHS, NUTRIENTS, date_of, ends, label
 from trendline.entries import BodyFat, Food, Measurements
 from trendline.estimate import Estimate
 from trendline.graph import (
@@ -27,8 +28,10 @@ from trendline.week import ThisWeek, per_kg_of
 
 NO_WEIGHT = "Log a weight to see this."
 TITLES = {"weight": "Weight", "tdee": "TDEE", "kcal": "Calories"} | {
-    name: label(name) for name in (*NUTRIENTS, "body_fat", *LENGTHS)
+    name: label(name)
+    for name in (*NUTRIENTS, "body_fat", *LENGTHS, "waist_to_hip", "waist_to_height")
 }
+TITLES["bmi"] = "BMI"
 
 
 Days = tuple[dt.date, ...]
@@ -85,7 +88,7 @@ def days_to(end: dt.date, count: int) -> Days:
 
 
 def last_weighed(now: Estimate) -> str:
-    return f"Last weighed {now.date.day} {now.date:%b %Y}."
+    return f"Last weighed {date_of(now.date)}."
 
 
 def weight(
@@ -174,32 +177,90 @@ def body_fat(
     return Stat(title, value, (note,), graph=Lines(days, points, [], 4))
 
 
-def measurement(
-    name: str, taken: list[Measurements], unit: str, days: Days | None
-) -> Stat:
+@dataclass(frozen=True)
+class Measured:
+    """Every value there is of something that's measured, oldest first."""
+
+    values: list[tuple[dt.date, float]]
+    # Why there are no values, in few enough words for the Body screen's table.
+    needs: str
+    # A graph covers at least this much.
+    least: float
+    unit: str = ""
+    places: int = 1
+    dotted: bool = True
+
+    def show(self, value: float) -> str:
+        return f"{value:.{self.places}f}{self.unit}"
+
+    def change_from(self, place: int) -> str:
+        """How far the latest value is from another one."""
+        moved = self.values[-1][1] - self.values[place][1]
+        return f"{round(moved, self.places) + 0.0:+.{self.places}f}"
+
+
+def ratio(top: float | None, bottom: float | None) -> float | None:
+    return top / bottom if top and bottom else None
+
+
+def read_measured(store: Store, history: list[Estimate]) -> dict[str, Measured]:
+    """BMI, the ratios and each measurement, in the units from settings."""
+    profile, taken, weighed = store.profile(), store.all(Measurements), store.weights()
+    height, unit = profile.height_cm, profile.measurement_unit
+
+    def each(
+        value: Callable[[Measurements], float | None],
+    ) -> list[tuple[dt.date, float]]:
+        found = [(entry.date, value(entry)) for entry in taken]
+        return [(day, amount) for day, amount in found if amount is not None]
+
+    def length(name: str) -> Measured:
+        per = CM_PER[unit]
+        values = [(day, cm / per) for day, cm in each(attrgetter(name))]
+        return Measured(values, "Needs measuring.", 4 / per, f" {unit}")
+
+    bmi = [
+        (day.date, day.weight_kg / (height / 100) ** 2)
+        for day in history
+        if height and day.date in weighed
+    ]
+    hips = each(lambda entry: ratio(entry.waist_cm, entry.hip_cm))
+    heights = each(lambda entry: ratio(entry.waist_cm, height))
+    tall = "Needs a waist." if height else "Needs your height."
+    return {
+        "bmi": Measured(
+            bmi, NO_WEIGHT if height else "Needs your height.", 1, dotted=False
+        ),
+        "waist_to_hip": Measured(hips, "Needs both on one day.", 0.04, places=2),
+        "waist_to_height": Measured(heights, tall, 0.04, places=2),
+        **{name: length(name) for name in LENGTHS},
+    }
+
+
+def measurement(name: str, measured: Measured, days: Days | None) -> Stat:
     """The last few, or the ones from `days` placed by date."""
     title = TITLES[name].replace("Left", "L").replace("Right", "R")
-    title = title.replace("upper ", "")
-    found = [
-        (entry.date, cm / CM_PER[unit])
-        for entry in taken
-        if (cm := getattr(entry, name)) is not None
-    ]
+    title = (
+        title.replace("upper ", "")
+        .replace(" to height", "/ht")
+        .replace(" to hip", "/hip")
+    )
+    found = measured.values
     if not found:
-        return Stat(title, needs="Log measurements to see this.")
+        return Stat(title, needs=measured.needs)
     last, now = found[-1]
-    value, note = f"{now:.1f} {unit}", ""
-    if len(found) > 1:
-        note = f"change {round(now - found[-2][1], 1) + 0.0:+.1f}"
+    value = measured.show(now)
+    note = f"change {measured.change_from(-2)}" if len(found) > 1 else ""
     if days is None:
         days, values = zip(*found[-7:], strict=True)
     else:
         by_date = dict(found)
         values = [by_date.get(day) for day in days]
     if last < days[0]:
-        needs = f"Last measured {last.day} {last:%b %Y}."
+        needs = f"Last measured {date_of(last)}."
         return Stat(title, value, (note,), needs=needs)
-    graph = Lines(days, values, values, 4 / CM_PER[unit], dated=True)
+    dots = values if measured.dotted else []
+    graph = Lines(days, values, dots, measured.least, dated=True)
     return Stat(title, value, (note,), graph)
 
 
@@ -270,13 +331,14 @@ def read_stats(
     Measurements show the last few instead, unless they're `all_daily`.
     """
     history, days = found.history, days_to(today, count)
-    unit, cm_or_in = store.profile().weight_unit, store.profile().measurement_unit
-    taken = store.all(Measurements)
-    measured = days if all_daily else None
+    unit, placed = store.profile().weight_unit, days if all_daily else None
     return {
         "weight": weight(history, store.weights(), unit, days),
         "tdee": tdee(history, found.has_tdee, days),
         "body_fat": body_fat(store.profile(), history, store.all(BodyFat), days),
         **food(store, found, today, count),
-        **{name: measurement(name, taken, cm_or_in, measured) for name in LENGTHS},
+        **{
+            name: measurement(name, measured, placed)
+            for name, measured in read_measured(store, history).items()
+        },
     }

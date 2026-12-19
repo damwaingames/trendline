@@ -4,7 +4,7 @@ from pathlib import Path
 
 from openpyxl import Workbook
 
-from trendline.entries import BodyFat, Food, WeighIn
+from trendline.entries import BodyFat, Food, Measurements, WeighIn
 from trendline.estimate import Estimate
 
 
@@ -110,3 +110,17 @@ def log_loss(store, *, end, weighed=0):
             store.save(WeighIn(date=day, weight_kg=80 + 0.07 * n))
         if n:
             store.save(Food(date=day, kcal=2000))
+
+
+def scale_reading(days, percent, device="Gym"):
+    """A reading from 100 days of losing 10 kg, counted from the first day."""
+    return reading(days, "scale", percent, percent).model_copy(
+        update={"device": device}
+    )
+
+
+def in_inches(**lengths):
+    return Measurements(
+        date=date.today(),
+        **{f"{name}_cm": inches * 2.54 for name, inches in lengths.items()},
+    )

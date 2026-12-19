@@ -405,7 +405,7 @@ def edit_profile(
         if changes:
             store.save_profile(Profile.model_validate(old.model_dump() | changes))
         for name, value in store.profile():
-            if name in ("day_types", "usual_week", "widgets"):
+            if name in ("day_types", "usual_week", "widgets", "sizes"):
                 continue
             typer.echo(f"{name}: {'not set' if value in (None, '') else value}")
 

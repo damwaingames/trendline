@@ -1,5 +1,7 @@
 """How entries read to a person, on the command line and in the app."""
 
+import datetime as dt
+
 from trendline.entries import BodyFat, Entry, Food, Measurements, WeighIn
 from trendline.profile import CM_PER, KG_PER, Profile
 
@@ -8,6 +10,10 @@ SOURCES = {"dexa": "DEXA", "eye": "estimate", "scale": "scale"}
 # What the log command calls each one.
 SHORT = {"protein_g": "p", "fat_g": "f", "carbs_g": "c", "fibre_g": "fi"}
 LENGTHS = [name for name in Measurements.model_fields if name.endswith("_cm")]
+
+
+def date_of(day: dt.date) -> str:
+    return f"{day.day} {day:%b %Y}"
 
 
 def ends(low: float, high: float) -> str:

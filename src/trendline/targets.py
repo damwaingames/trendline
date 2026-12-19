@@ -44,24 +44,41 @@ class LeanMass(NamedTuple):
         return (self.low + self.high) / 2
 
 
+def latest_reading(readings: list[BodyFat]) -> BodyFat | None:
+    """The newest DEXA or estimate. A DEXA wins if they're from the same date."""
+    known = [fat for fat in readings if fat.method != "scale" and fat.span]
+    return max(known, key=lambda r: (r.date, r.method == "dexa"), default=None)
+
+
+def weight_on(history: list[Estimate], day: dt.date) -> float:
+    """The trend weight, or the nearest there is to that date."""
+    place = (day - history[0].date).days
+    return history[min(max(place, 0), len(history) - 1)].weight_kg
+
+
+def lean_at(
+    profile: Profile, history: list[Estimate], reading: BodyFat, weight_kg: float
+) -> LeanMass:
+    """Follow the weight from a reading to another weight, before or after it."""
+    if not reading.span:
+        raise ValueError("this reading is empty")
+    then = weight_on(history, reading.date)
+    options = [
+        (then * (1 - fat / 100) - share / 100 * (then - weight_kg), share / 100)
+        for fat in reading.span
+        for share in profile.lean_loss
+    ]
+    return LeanMass(options, reading)
+
+
 def lean_mass(
     profile: Profile, history: list[Estimate], readings: list[BodyFat]
 ) -> LeanMass | None:
     """Start from the latest DEXA or estimate, then follow the weight since."""
-    newest = sorted(readings, key=lambda r: (r.date, r.method == "dexa"), reverse=True)
-    for reading in newest:
-        if reading.method == "scale" or reading.low is None or reading.high is None:
-            continue
-        day = (reading.date - history[0].date).days
-        then = history[min(max(day, 0), len(history) - 1)].weight_kg
-        lost = then - history[-1].weight_kg
-        options = [
-            (then * (1 - fat / 100) - share / 100 * lost, share / 100)
-            for fat in (reading.low, reading.high)
-            for share in profile.lean_loss
-        ]
-        return LeanMass(options, reading)
-    return None
+    reading = latest_reading(readings)
+    if reading is None:
+        return None
+    return lean_at(profile, history, reading, history[-1].weight_kg)
 
 
 class Goal(NamedTuple):

@@ -1,0 +1,169 @@
+from datetime import date, timedelta
+
+import pytest
+from factories import JAN, in_inches, reading, scale_reading, steady_loss
+from textual.widgets import DataTable
+
+from trendline.body import bra_size, compare_scales, dress_size
+from trendline.entries import BodyFat, Measurements, WeighIn
+from trendline.profile import Profile
+from trendline.store import Store
+
+
+def days_ago(days):
+    return date.today() - timedelta(days=days)
+
+
+def table(pilot):
+    """Each row's cells, by its name."""
+    found = pilot.app.screen.query_one(DataTable)
+    rows = [[str(cell) for cell in found.get_row_at(n)] for n in range(found.row_count)]
+    return {name: cells for name, *cells in rows}
+
+
+def test_ratios_are_worked_out_and_a_row_opens_its_chart(drive, data_dir):
+    with Store(data_dir) as store:
+        store.save_profile(Profile(height_cm=160))
+        for n, waist, hip in ((60, 96, 120), (30, 88, 110), (2, 84, 112)):
+            store.save(Measurements(date=days_ago(n), waist_cm=waist, hip_cm=hip))
+        store.save(Measurements(date=days_ago(1), waist_cm=80))
+        store.save(WeighIn(date=days_ago(0), weight_kg=64))
+
+    async def steps(pilot):
+        await pilot.press("3")
+        rows = table(pilot)
+        assert rows["BMI"][:3] == ["25.0", "", ""]
+        assert rows["Waist to hip"][:3] == ["0.75", "-0.05", "-0.05"]
+        assert rows["Waist to height"][:3] == ["0.50", "-0.03", "-0.10"]
+        assert rows["Waist"][:3] == ["80.0 cm", "-4.0", "-16.0"]
+        await pilot.press("down", "enter")
+        assert pilot.app.current_mode == "charts"
+        shown = pilot.app.screen.query_one("#chart").render().plain
+        assert "0.75" in shown
+        assert shown.split("\n", 2)[2].count("•") == 3
+
+    drive(steps)
+
+
+@pytest.mark.parametrize(
+    ("chest", "waist", "hip", "size"),
+    [
+        pytest.param(36, 31, 39, "14", id="waist is largest"),
+        pytest.param(42, 31, 39, "18", id="chest is largest"),
+        pytest.param(36, 29, 47.25, "20", id="hip is right on a size"),
+        pytest.param(37.4, 30.4, 40.4, "12", id="just under the next size"),
+        pytest.param(30, 24, 34, "6", id="smallest"),
+        pytest.param(36, 29, None, None, id="one missing"),
+    ],
+)
+def test_dress_size_is_the_largest_of_chest_waist_and_hip(chest, waist, hip, size):
+    taken = {"chest": chest, "waist": waist, "hip": hip}
+    known = {name: inches for name, inches in taken.items() if inches}
+    assert dress_size(in_inches(**known)) == size
+
+
+@pytest.mark.parametrize(
+    ("underbust", "chest", "size"),
+    [
+        pytest.param(34.8, 39.9, "34DD", id="both between sizes"),
+        pytest.param(35, 37.5, "36C", id="halfway goes up"),
+        pytest.param(26.8, 32.3, "26E", id="halfway in tenths of an inch"),
+        pytest.param(40, 39, "40AA", id="chest is smaller"),
+        pytest.param(30, 50, "30J", id="past the largest cup"),
+        pytest.param(34, None, None, id="one missing"),
+    ],
+)
+def test_bra_size_is_the_underbust_and_how_much_more_the_chest_is(
+    underbust, chest, size
+):
+    taken = {"underbust": underbust, "chest": chest}
+    known = {name: inches for name, inches in taken.items() if inches}
+    assert bra_size(in_inches(**known)) == size
+
+
+def test_sizes_are_off_until_turned_on_then_stay_on(drive, settled, data_dir):
+    with Store(data_dir) as store:
+        for n, chest in ((30, 42), (3, 38)):
+            lengths = in_inches(chest=chest, waist=31, hip=41, underbust=34)
+            store.save(lengths.model_copy(update={"date": days_ago(n)}))
+
+    async def turn_on(pilot):
+        await pilot.press("3")
+        before = table(pilot)
+        await pilot.press("down", "down", "down", "z")
+        assert len(table(pilot)) == len(before) + 2
+        listed = pilot.app.screen.query_one(DataTable)
+        assert listed.get_row_at(listed.cursor_row)[0] == "Waist"
+
+    async def look(pilot):
+        await pilot.press("3")
+        rows = table(pilot)
+        ((dress, *_),) = [cells for name, cells in rows.items() if "Dress" in name]
+        ((bra, *_),) = [cells for name, cells in rows.items() if "Bra" in name]
+        assert (dress, bra) == ("14", "34D")
+
+    drive(turn_on)
+    drive(look)
+
+
+def test_a_scale_that_never_moves_has_a_growing_gap():
+    readings = [reading(0, "dexa", 40, 40), *(scale_reading(n, 40) for n in range(101))]
+    (found,) = compare_scales(
+        Profile(lean_loss=(20, 20)), steady_loss(), readings, readings[0]
+    )
+    # 60 kg of lean mass at 100 kg, then 58 at 90. Each end is an average of 7 days.
+    assert found.scale == pytest.approx((40, 40))
+    assert found.estimate == pytest.approx((39.9, 35.7), abs=0.1)
+    assert found.gap == "growing"
+
+
+def test_a_scale_renamed_after_a_reset_starts_a_new_section():
+    old = [scale_reading(n, 45 - 0.042 * n, "Gym") for n in range(50)]
+    new = [scale_reading(n, 33 + (n - 50) * 0.03, "Gym, reset") for n in range(50, 101)]
+    readings = [reading(0, "dexa", 40, 40), *old, *new]
+    found = compare_scales(
+        Profile(lean_loss=(20, 20)), steady_loss(), readings, readings[0]
+    )
+    assert [(one.device, one.gap) for one in found] == [
+        ("Gym, reset", "closing"),
+        ("Gym", "steady"),
+    ]
+
+
+def test_each_dexa_is_compared_with_the_scale_around_that_date():
+    readings = [
+        *(scale_reading(n, 33) for n in range(10, 60, 5)),
+        reading(0, "dexa", 41, 41),
+        reading(32, "dexa", 35, 35),
+        reading(40, "eye", 30, 34),
+    ]
+    (found,) = compare_scales(Profile(), steady_loss(), readings, readings[-1])
+    assert found.dexas == [(JAN + timedelta(days=32), -2)]
+
+
+def report(pilot):
+    return str(pilot.app.screen.query_one("#scales Label").render())
+
+
+def test_the_scale_report_compares_once_there_is_a_dexa(drive, settled, data_dir):
+    with Store(data_dir) as store:
+        for n in range(0, 60, 2):
+            store.save(WeighIn(date=days_ago(n), weight_kg=80 + n / 10))
+            store.save(
+                BodyFat(date=days_ago(n), method="scale", device="Gym", low=38, high=38)
+            )
+
+    async def without(pilot):
+        await pilot.press("3")
+        assert "DEXA" in report(pilot)
+        assert "Gym" not in report(pilot)
+
+    async def compared(pilot):
+        await pilot.press("3")
+        assert "Gym" in report(pilot)
+        assert "growing" in report(pilot)
+
+    drive(without)
+    with Store(data_dir) as store:
+        store.save(BodyFat(date=days_ago(58), method="dexa", low=38, high=38))
+    drive(compared)

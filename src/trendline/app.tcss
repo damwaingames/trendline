@@ -115,6 +115,23 @@ DataTable {
     padding: 0 1;
 }
 
+/* Tab moves here from the table, to scroll it. */
+#scales {
+    height: auto;
+    max-height: 45%;
+    padding: 0 1;
+    border-top: solid $foreground 40%;
+    scrollbar-size-vertical: 1;
+}
+
+#scales:focus {
+    border-top: heavy $foreground;
+}
+
+#scales Label {
+    width: 100%;
+}
+
 #report {
     width: 25;
     padding: 0 0 0 1;

@@ -32,7 +32,8 @@ from textual.widgets import (
     SelectionList,
 )
 
-from trendline.charts import Charts
+from trendline.body import Body
+from trendline.charts import Charts, open_chart
 from trendline.describe import (
     LENGTHS,
     NUTRIENTS,
@@ -757,9 +758,7 @@ class Home(Page):
 
     async def action_chart(self) -> None:
         chosen = next(tile.id for tile in self.query(Tile) if tile.has_focus)
-        await self.app.switch_mode("charts")
-        if isinstance(self.app.screen, Charts):
-            self.app.screen.show(chosen or "")
+        await open_chart(self.app, chosen or "")
 
     def action_days(self) -> None:
         self.days = {7: 14, 14: 28, 28: 7}[self.days]
@@ -882,7 +881,7 @@ class Log(Page):
         self.app.push_screen(daily_dialog(self.store, self.day, self.day))
 
 
-SCREENS = {"home": Home, "charts": Charts, "log": Log}
+SCREENS = {"home": Home, "charts": Charts, "body": Body, "log": Log}
 
 
 class TrendlineApp(App[None]):

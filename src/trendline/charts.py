@@ -6,7 +6,7 @@ from math import ceil, floor, log10
 from statistics import fmean
 from typing import ClassVar
 
-from textual.app import ComposeResult
+from textual.app import App, ComposeResult
 from textual.binding import BindingType
 from textual.content import Content
 from textual.reactive import reactive
@@ -222,6 +222,12 @@ class Chart(Widget):
             parts.append([("░", BREAK), (" break", MUTED)])
         spaced = [[*part, ("   ", "")] for part in parts if part[0][0]]
         return [cell for part in spaced for cell in part]
+
+
+async def open_chart(app: App[None], name: str) -> None:
+    await app.switch_mode("charts")
+    if isinstance(app.screen, Charts):
+        app.screen.show(name)
 
 
 class Charts(Page):

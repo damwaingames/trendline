@@ -77,3 +77,5 @@ class Profile(BaseModel):
     day_types: dict[str, Amount] = {}
     usual_week: dict[Weekday, str] = {}
     widgets: tuple[str, ...] = WIDGETS
+    # Whether the Body screen shows dress and bra sizes.
+    sizes: bool = False

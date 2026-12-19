@@ -89,9 +89,16 @@ class BodyFat(Entry):
     low: Percent | None = None
     high: Percent | None = None
 
+    @property
+    def span(self) -> tuple[float, float] | None:
+        """Both ends, unless the reading is empty."""
+        if self.low is None or self.high is None:
+            return None
+        return self.low, self.high
+
     @model_validator(mode="after")
     def _ordered(self) -> Self:
-        if self.low is not None and self.high is not None and self.low > self.high:
+        if self.span and self.span[0] > self.span[1]:
             raise ValueError("the low end of the range is above the high end")
         return self
 
