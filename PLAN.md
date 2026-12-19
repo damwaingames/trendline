@@ -68,8 +68,8 @@ A terminal app that turns raw weigh-ins and daily food totals into a trend weigh
   Check: on made-up data with a known TDEE, the range contains it, including with missed days, a water swing and a two-week break. Changing scale body fat changes nothing. Run the backtest on `data/` locally, and report if the regression does better.
 - [ ] **4. Goals, phases and weekly targets.** The `targets` command and break planning.
   Check: hand-worked examples for each phase, a protein value and a protein range, a low fat floor, FFM from a DEXA, from an estimate and with neither, the calorie floor, the weekly cap, a week with higher days, one where the extras hit the floor, a break starting and ending, weeks 12 and 16 counted from a past break, and each goal type.
-- [ ] **5. The app: setup and logging.** First-run setup, the daily and measurements dialogs, "Save and next".
-  Check: drive it with Textual's test pilot: set up a new user, enter a week's backlog, then edit one day.
+- [ ] **5. The app: setup and logging.** First-run setup, the daily and measurements dialogs, "Save and next". Also removing entries: a `log remove` command and the same in the app, including one body fat reading when a date has several. In the dialogs, clearing a field that had a value empties it. On the command line, values left out are still kept.
+  Check: drive it with Textual's test pilot: set up a new user, enter a week's backlog, then edit one day, clear one macro, and remove one of two body fat readings on the same date.
 - [ ] **6. The app: views.** Trend chart, TDEE with range, targets, phase and breaks, measurements and ratios, scale accuracy report.
   Check: screenshots using made-up data at a normal and a small terminal size, with full history and with none.
 - [ ] **7. Ready for other people.** README with install, setup and the CSV template.
