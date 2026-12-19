@@ -1,6 +1,8 @@
 import os
 import subprocess
 import sys
+import tomllib
+from pathlib import Path
 
 SLOW = {"openpyxl", "textual", "statistics", "trendline.model"}
 
@@ -22,3 +24,13 @@ def test_a_simple_command_loads_nothing_slow(data_dir):
     )
 
     assert SLOW & set(result.stdout.split()) == set()
+
+
+def test_version_is_the_one_in_pyproject(run):
+    pyproject = Path(__file__).parents[1] / "pyproject.toml"
+    version = tomllib.loads(pyproject.read_text())["project"]["version"]
+
+    result = run("--version")
+
+    assert result.exit_code == 0
+    assert version in result.output.split()
