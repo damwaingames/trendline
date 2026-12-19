@@ -113,7 +113,7 @@ Rough layout at 80x24, with made-up numbers. Each small widget has a graph like 
 - Charts: one large chart at a time. Left and right change the stat. W switches between 1, 3 and 6 months, 1 year and everything, starting at 3 months. Breaks are shaded, and TDEE shows its range as a band.
 - Body: a table of measurements, ratios and BMI with the latest value and the change since the last and the first. Enter opens a row's chart. Dress and bra sizes can be turned on. The scale report goes below. Numbers only, with no healthy ranges or labels.
 - Plan: this week's days, the usual week with its day types, and breaks. Tab moves between them, Enter edits, N adds, and D removes after asking. Enter on a day in this week changes only that date.
-- Log: one row per day, newest first, with empty rows for missed days. Enter opens that date's weight and food together. "Log a day" still pairs today's weight with yesterday's food. M opens measurements. D lists the day's entries and asks which to remove. G goes to a date, and `[` and `]` move a month.
+- Log: one row per day, newest first, with empty rows for missed days, except in gaps of over a year. A tick under M means that day has measurements. Enter opens that date's weight and food together. "Log a day" still pairs today's weight with yesterday's food. M opens that date's measurements. D lists the day's entries, and Enter removes the one picked. G goes to a date, adding rows if it's before the first entry. `[` goes back a month and `]` goes forward, stopping at each end.
 
 ## Steps
 
@@ -139,7 +139,7 @@ Rough layout at 80x24, with made-up numbers. Each small widget has a graph like 
   Check: opening home when a week is due saves nothing until A is pressed. Logging a weigh-in midweek offers nothing. Changing the rate, phase, a day type or a break does, and so does a planned break starting or ending midweek. Running `targets` twice in a week with a new weigh-in between gives the same numbers. With higher days set, the report shows both amounts. Each reason for a change is shown, and a missing setting is named.
 - [x] **6d. Choosing widgets.** The list to tick and reorder, 7, 14 and 28 days, and the optional fibre target.
   Check: turn on body fat and a measurement, move one to the top, restart, and they stay. Every widget can be reached by scrolling at 80x24. Body fat ignores scale readings, and fibre has no mark until a target is set.
-- [ ] **6e. The log.** One row per day, opening a day, removing from it, and jumping around.
+- [x] **6e. The log.** One row per day, opening a day, removing from it, and jumping around.
   Check: a day with weight, food, two body fat readings and measurements is one row, and D removes only the one picked. Enter opens both dates on the row's date. Go to a missed day, fill it in, and move back a month.
 - [ ] **6f. Two fixes in the dialogs.** If the new date already has entries, ask before they replace what's been typed. No puts the old date back and keeps the typing. If it has none, the typing moves along without asking, as now. Also, a reading from another scale shows in its own field with that scale's name, next to the current scale's, and editing it keeps its scale.
   Check: change the date after typing, answer both ways, and try an empty date. Nothing is asked when nothing was typed. Open a day with readings from two scales, change the old one, and the other stays the same.

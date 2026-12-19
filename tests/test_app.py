@@ -1,7 +1,8 @@
 from datetime import date, timedelta
 
 import pytest
-from textual.widgets import DataTable, Input, Label
+from textual.widgets import DataTable, Input, Label, OptionList
+from textual.widgets._footer import FooterKey
 
 from trendline.entries import KINDS, BodyFat, Food, Measurements, WeighIn
 from trendline.profile import Profile
@@ -12,6 +13,12 @@ async def fill(pilot, **fields):
     for name, text in fields.items():
         pilot.app.screen.query_one(f"#{name}").value = text
         await pilot.pause()
+
+
+def dates(pilot):
+    return [
+        pilot.app.screen.query_one(f"#{name}").value for name in ("weighed", "eaten")
+    ]
 
 
 def test_a_new_user_is_asked_to_set_up(drive, data_dir):
@@ -32,6 +39,21 @@ def test_a_new_user_is_asked_to_set_up(drive, data_dir):
 
 def days_ago(days):
     return date.today() - timedelta(days=days)
+
+
+def rows(pilot):
+    table = pilot.app.screen.query_one(DataTable)
+    return [[str(cell) for cell in table.get_row_at(n)] for n in range(table.row_count)]
+
+
+def a_full_day(day):
+    return [
+        WeighIn(date=day, weight_kg=80.5),
+        BodyFat(date=day, method="scale", device="Gym", low=33, high=33),
+        BodyFat(date=day, method="dexa", low=30, high=30),
+        Food(date=day, kcal=2000, protein_g=150),
+        Measurements(date=day, waist_cm=90),
+    ]
 
 
 def test_a_weeks_backlog_goes_in_day_by_day(drive, settled, data_dir):
@@ -56,7 +78,8 @@ def test_clearing_a_macro_empties_only_that_one(drive, settled, data_dir):
         store.save(food, Food(date=days_ago(9), kcal=1800))
 
     async def steps(pilot):
-        await pilot.press("5", "enter")
+        await pilot.press("5", *["down"] * 5, "enter")
+        assert dates(pilot) == [str(days_ago(5))] * 2
         await fill(pilot, fat_g="")
         await pilot.press("ctrl+s")
 
@@ -91,28 +114,29 @@ def test_targets_use_a_dexa_and_an_estimate_from_the_app(drive, run, data_dir):
     assert "56.0 kg (52.0 to 60.0)" in lean_mass()
 
 
-def test_removing_one_of_two_readings_asks_first(drive, settled, data_dir):
-    scale, dexa = (
-        BodyFat(date=days_ago(2), method=method, low=fat, high=fat)
-        for method, fat in (("scale", 33), ("dexa", 30))
-    )
+def test_removing_takes_only_the_entry_that_was_picked(drive, settled, data_dir):
+    day = days_ago(2)
+    weight, scale, dexa, food, waist = a_full_day(day)
     with Store(data_dir) as store:
-        store.save(scale, dexa, WeighIn(date=days_ago(4), weight_kg=80))
+        store.save(weight, scale, dexa, food, waist)
 
     async def steps(pilot):
-        await pilot.press("5")
-        table = pilot.app.screen.query_one(DataTable)
-        rows = [str(table.get_row_at(n)[1]) for n in range(table.row_count)]
-        table.move_cursor(row=next(n for n, row in enumerate(rows) if "DEXA" in row))
-        await pilot.press("d", "n")
-        assert table.row_count == 3
-        await pilot.press("d", "y")
-        assert table.row_count == 2
+        await pilot.press("5", "d", "down", "down", "d")
+        listed = pilot.app.screen.query_one(OptionList)
+        shown = [str(option.prompt) for option in listed.options]
+        assert len(shown) == 5
+        await pilot.press("escape")
+        assert "30 DEXA" in " ".join(rows(pilot)[2])
+        place = next(n for n, text in enumerate(shown) if "DEXA" in text)
+        await pilot.press("d", *["down"] * place, "enter")
+        assert "30 DEXA" not in " ".join(rows(pilot)[2])
 
     drive(steps)
 
     with Store(data_dir) as store:
-        assert store.on(days_ago(2)) == [scale]
+        assert {e.key for e in store.on(day)} == {
+            e.key for e in (weight, scale, food, waist)
+        }
 
 
 def test_changing_the_date_never_copies_one_day_onto_another(drive, settled, data_dir):
@@ -152,7 +176,7 @@ def test_measurements_are_entered_then_edited(drive, data_dir):
         await pilot.press("ctrl+s")
 
     async def edit(pilot):
-        await pilot.press("5", "enter")
+        await pilot.press("5", "m")
         await fill(pilot, left_calf="", hip="42")
         await pilot.press("ctrl+s")
 
@@ -220,7 +244,7 @@ def test_an_old_scale_is_only_used_for_the_reading_that_was_opened(
         store.save(old)
 
     async def steps(pilot):
-        await pilot.press("5", "enter")
+        await pilot.press("5", "down", "down", "enter")
         await fill(pilot, fat_scale="31")
         await pilot.press("ctrl+n")
         await fill(pilot, fat_scale="32")
@@ -263,10 +287,7 @@ def test_save_and_next_moves_each_date_by_one_day(drive, settled):
         await fill(pilot, weighed=str(days_ago(9)), eaten=str(days_ago(11)))
         await pilot.press("ctrl+n")
         await pilot.pause()
-        dates = [
-            pilot.app.screen.query_one(f"#{n}").value for n in ("weighed", "eaten")
-        ]
-        assert dates == [str(days_ago(8)), str(days_ago(10))]
+        assert dates(pilot) == [str(days_ago(8)), str(days_ago(10))]
 
     drive(steps)
 
@@ -293,7 +314,7 @@ def test_a_day_logged_from_any_screen_shows_in_the_log(drive, settled):
             await pilot.press("ctrl+s", "5")
             (row,) = pilot.app.screen.query_one(DataTable).rows
             shown = pilot.app.screen.query_one(DataTable).get_row(row)
-            assert str(shown[1]) == f"8{key} kg"
+            assert str(shown[1]) == f"8{key}"
 
     drive(steps)
 
@@ -308,3 +329,119 @@ def test_digits_in_a_dialog_do_not_switch_screens(drive, settled):
         assert pilot.app.screen is dialog
 
     drive(steps)
+
+
+def test_the_log_has_one_row_per_day_with_empty_ones_for_missed_days(
+    drive, settled, data_dir
+):
+    with Store(data_dir) as store:
+        store.save(*a_full_day(days_ago(2)), WeighIn(date=days_ago(4), weight_kg=81))
+
+    async def steps(pilot):
+        await pilot.press("5")
+        shown = rows(pilot)
+        assert [str(days_ago(n)) in row[0] for n, row in enumerate(shown)] == [True] * 5
+        assert [any(row[1:]) for row in shown] == [False, False, True, False, True]
+        for text in ("80.5", "33 scale", "30 DEXA", "2000", "150p"):
+            assert text in " ".join(shown[2])
+        measured = pilot.app.screen.query_one(DataTable).ordered_columns[3]
+        assert str(measured.label) == "M"
+        assert [bool(row[3]) for row in shown] == [False, False, True, False, False]
+
+    drive(steps)
+
+
+def test_going_to_a_missed_day_and_filling_it_in(drive, settled, data_dir):
+    with Store(data_dir) as store:
+        store.save(WeighIn(date=days_ago(3), weight_kg=80))
+    missed = days_ago(60)
+
+    async def steps(pilot):
+        await pilot.press("5", "g")
+        await fill(pilot, date=str(missed))
+        await pilot.press("enter", "enter")
+        assert dates(pilot) == [str(missed)] * 2
+        await fill(pilot, weight="85")
+        await pilot.press("ctrl+s")
+        table = pilot.app.screen.query_one(DataTable)
+        assert "85" in rows(pilot)[table.cursor_row]
+        await pilot.press("m")
+        assert pilot.app.screen.query_one("#measured").value == str(missed)
+
+    drive(steps)
+
+    with Store(data_dir) as store:
+        assert store.weights() == {missed: 85, days_ago(3): 80}
+
+
+def test_brackets_move_a_month_and_stop_at_each_end(drive, settled, data_dir):
+    with Store(data_dir) as store:
+        store.save(WeighIn(date=days_ago(100), weight_kg=80))
+
+    async def steps(pilot):
+        def selected():
+            row = pilot.app.screen.query_one(DataTable).cursor_row
+            return date.fromisoformat(rows(pilot)[row][0].split()[1])
+
+        await pilot.press("5", "left_square_bracket")
+        back = selected()
+        assert (date.today().month - back.month) % 12 == 1
+        assert 28 <= (date.today() - back).days <= 31
+        await pilot.press(*["left_square_bracket"] * 3)
+        assert selected() == days_ago(100)
+        await pilot.press(*["right_square_bracket"] * 5)
+        assert selected() == date.today()
+
+    drive(steps)
+
+
+def test_the_log_and_its_keys_fit_in_80_columns(drive, data_dir):
+    with Store(data_dir) as store:
+        store.save_profile(Profile(weight_unit="lb"))
+        for n in range(40):
+            day = days_ago(n)
+            food = {"protein_g": 152, "fat_g": 65, "carbs_g": 251, "fibre_g": 28}
+            weight, scale, _, _, waist = a_full_day(day)
+            eye = BodyFat(date=day, method="eye", low=27.5, high=32.5)
+            scale = scale.model_copy(update={"low": 34.5, "high": 34.5})
+            store.save(weight, scale, eye, waist, Food(date=day, kcal=2150, **food))
+
+    async def steps(pilot):
+        await pilot.press("5")
+        await pilot.pause()
+        assert pilot.app.screen.query_one(DataTable).max_scroll_x == 0
+        assert max(key.region.right for key in pilot.app.screen.query(FooterKey)) <= 80
+
+    drive(steps)
+
+
+def test_enter_on_cancel_does_not_go_to_the_date(drive, settled, data_dir):
+    with Store(data_dir) as store:
+        store.save(WeighIn(date=days_ago(90), weight_kg=80))
+
+    async def steps(pilot):
+        await pilot.press("5", "g")
+        await fill(pilot, date=str(days_ago(50)))
+        pilot.app.screen.query_one("#cancel").focus()
+        await pilot.press("enter")
+        assert pilot.app.screen.query_one(DataTable).cursor_row == 0
+
+    drive(steps)
+
+
+def test_a_mistyped_year_adds_one_row_that_can_be_removed(drive, settled, data_dir):
+    with Store(data_dir) as store:
+        store.save(WeighIn(date=days_ago(1), weight_kg=80))
+
+    async def steps(pilot):
+        await pilot.press("l")
+        await fill(pilot, weighed=str(days_ago(3000)), weight="80")
+        await pilot.press("ctrl+s", "5")
+        assert len(rows(pilot)) == 3
+        await pilot.press("end", "down", "down", "d", "enter")
+        assert len(rows(pilot)) == 2
+
+    drive(steps)
+
+    with Store(data_dir) as store:
+        assert store.weights() == {days_ago(1): 80}

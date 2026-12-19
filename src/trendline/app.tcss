@@ -1,4 +1,4 @@
-Dialog, Confirm {
+Dialog, Remove {
     align: center middle;
 }
 
@@ -90,6 +90,7 @@ DatePanel .field Label {
 
 DataTable {
     height: 1fr;
+    scrollbar-size-vertical: 1;
 }
 
 #widgets {

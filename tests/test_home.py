@@ -599,3 +599,17 @@ def test_body_fat_uses_a_dexa_from_after_the_last_weigh_in(
         assert "28.0%" in tile(pilot, "body_fat")[0]
 
     drive(steps)
+
+
+def test_a_widget_that_is_off_has_an_empty_box(drive, settled):
+    def boxes(pilot):
+        listed = pilot.app.screen.query_one("#widgets")
+        return ["X" in listed.render_line(n).text.partition("▌")[0] for n in range(9)]
+
+    async def steps(pilot):
+        await pilot.press("e")
+        assert boxes(pilot) == [True] * 7 + [False] * 2
+        await pilot.press("space")
+        assert boxes(pilot) == [False] + [True] * 6 + [False] * 2
+
+    drive(steps)

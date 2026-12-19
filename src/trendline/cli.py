@@ -8,7 +8,7 @@ import platformdirs
 import typer
 
 from trendline import files
-from trendline.describe import NUTRIENTS, describe, label, source
+from trendline.describe import NUTRIENTS, SHORT, describe, label, source
 from trendline.entries import (
     KINDS,
     BodyFat,
@@ -66,13 +66,7 @@ app.add_typer(breaks, name="breaks")
 days = typer.Typer(no_args_is_help=True, help="Give some days extra calories.")
 app.add_typer(days, name="days")
 
-SUFFIXES = {
-    "%": "body_fat",
-    "p": "protein_g",
-    "f": "fat_g",
-    "c": "carbs_g",
-    "fi": "fibre_g",
-}
+SUFFIXES = {"%": "body_fat"} | {short: name for name, short in SHORT.items()}
 METHODS = ("scale", "dexa", "eye", "skip")
 MOSTLY_GUESS = "This is still mostly a guess. It needs more days of data."
 NEEDS_TDEE = (

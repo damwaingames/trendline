@@ -4,6 +4,9 @@ from trendline.entries import BodyFat, Entry, Food, Measurements, WeighIn
 from trendline.profile import KG_PER, Profile
 
 NUTRIENTS = [name for name in Food.model_fields if name.endswith("_g")]
+SOURCES = {"dexa": "DEXA", "eye": "estimate", "scale": "scale"}
+# What the log command calls each one.
+SHORT = {"protein_g": "p", "fat_g": "f", "carbs_g": "c", "fibre_g": "fi"}
 LENGTHS = [name for name in Measurements.model_fields if name.endswith("_cm")]
 
 
@@ -18,8 +21,28 @@ def label(name: str) -> str:
 
 
 def source(fat: BodyFat) -> str:
-    name = {"dexa": "DEXA", "eye": "estimate", "scale": "scale"}[fat.method]
+    name = SOURCES[fat.method]
     return f"{name}, {fat.device}" if fat.device else name
+
+
+def describe_day(entries: list[Entry], profile: Profile) -> list[str]:
+    """A day's weight, food, whether it has measurements, and body fat, kept short."""
+    sources = SOURCES | {"eye": "est"}
+    weight, fat, food, measured = "", [], [], ""
+    for entry in entries:
+        match entry:
+            case WeighIn(weight_kg=float(kg)):
+                weight = f"{round(kg / KG_PER[profile.weight_unit], 2):g}"
+            case BodyFat(low=float(low), high=float(high)):
+                fat.append(f"{ends(low, high)} {sources[entry.method]}")
+            case Food():
+                amounts = {"kcal": ""} | SHORT
+                for name, unit in amounts.items():
+                    if (value := getattr(entry, name)) is not None:
+                        food.append(f"{value:.0f}{unit}")
+            case Measurements():
+                measured = "✓"
+    return [weight, " ".join(food), measured, " ".join(fat)]
 
 
 def describe(entry: Entry, profile: Profile) -> str:
