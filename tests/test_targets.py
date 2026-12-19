@@ -7,7 +7,7 @@ from factories import log_loss, old_target, reading, steady_loss
 from trendline.entries import BodyFat, Food, WeighIn
 from trendline.profile import Profile
 from trendline.store import Store
-from trendline.targets import lean_mass
+from trendline.targets import Target, lean_mass, plan_week
 
 
 def days_ago(days):
@@ -201,7 +201,7 @@ def test_targets_change_by_at_most_150_a_week(
 @pytest.mark.parametrize(
     ("rate", "ended", "kept"),
     [
-        pytest.param("0.6", 0, True, id="already losing at the rate"),
+        pytest.param("0.65", 0, True, id="already losing at the rate"),
         pytest.param("0.75", 0, True, id="just under the rate"),
         pytest.param("0.9", 0, False, id="losing more slowly than the rate"),
         pytest.param("0.6", 35, False, id="last weighed five weeks ago"),
@@ -579,3 +579,34 @@ def test_a_past_week_asks_before_replacing_the_weeks_it_overlaps(run, cut, data_
     # The next week isn't due until seven days after that.
     assert str(days_ago(3)) in run("targets").output
     assert kcal() == {ended: 2700, before: 3000, days_ago(3): 2850}
+
+
+@pytest.mark.parametrize(
+    ("rate", "last_week", "expected", "reason"),
+    [
+        pytest.param(0.64, None, 2136, "too fast", id="just over 120%"),
+        pytest.param(0.65, None, 2000, "results", id="just under 120%"),
+        pytest.param(0.5, None, 2150, "too fast", id="held to 150 over what was eaten"),
+        pytest.param(0.5, 2050, 2200, "too fast", id="held to 150 over last week"),
+        pytest.param(0.5, 1800, 2000, "results", id="never less than what was eaten"),
+        pytest.param(0.5, 2500, 2350, "cap", id="never less than the weekly cap gives"),
+    ],
+)
+def test_a_cut_that_is_much_too_fast_gets_more_calories(
+    rate, last_week, expected, reason
+):
+    """Losing 0.7 kg a week at 90 kg, on 2000 kcal.
+
+    Each 0.1 kg a week is 110 kcal a day. A rate of 0.5% is 0.45 kg a week, so 0.25 kg
+    too fast, or 275 kcal a day. The TDEE estimate alone never gives more than 2005.
+    """
+    history = steady_loss()
+    today = history[-1].date
+    profile = Profile(phase="cutting", rate=rate, calorie_floor=1500)
+    eaten = {day.date: 2000.0 for day in history}
+    given = (
+        {today - timedelta(days=7): Target(last_week, "cutting")} if last_week else {}
+    )
+
+    week = plan_week(profile, history, eaten, given, {}, today)
+    assert (week.kcal, week.limit) == (expected, reason)

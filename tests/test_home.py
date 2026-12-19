@@ -2,7 +2,7 @@ import re
 from datetime import date, timedelta
 
 import pytest
-from factories import old_target
+from factories import log_loss, old_target
 
 from trendline.app import WIDGETS
 from trendline.entries import Food, WeighIn
@@ -416,5 +416,17 @@ def test_changing_phase_and_rate_gives_only_those_reasons(
         assert "Phase" in reasons
         assert "Rate" in reasons
         assert len(reasons.splitlines()) == 2
+
+    drive(steps)
+
+
+def test_losing_much_too_fast_raises_calories_and_says_why(drive, cutting, data_dir):
+    with Store(data_dir) as store:
+        log_loss(store, end=days_ago(0))
+        old_target(store, days_ago(7), 2000, "cutting")
+
+    async def steps(pilot):
+        assert "2000 → 21" in report(pilot)
+        assert "too fast" in report(pilot)
 
     drive(steps)

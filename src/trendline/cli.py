@@ -660,6 +660,13 @@ def show_week(week: Week, now: Estimate, unit: WeightUnit) -> None:
             f"on this much, so it stays. Without that, this would be {week.without} kcal."
         )
         return
+    if week.limit == "too fast":
+        typer.echo(
+            "Over the last 4 weeks you lost weight much faster than your target rate, so "
+            f"this is higher. Without that, this would be {week.without} kcal. It goes up "
+            f"by at most {MOST_CHANGE} kcal a week."
+        )
+        return
     if week.limit == "floor":
         typer.echo(
             "That's the least that keeps every day at your floor. Without it, this would "

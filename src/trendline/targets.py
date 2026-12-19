@@ -17,6 +17,9 @@ MOST_CHANGE = 150
 # The share of the target rate that counts as meeting it.
 ON_TARGET = 0.9
 
+# The share of the target rate that's clearly too fast.
+TOO_FAST = 1.2
+
 # Weeks of cutting before a break is suggested, then pushed.
 BREAK_DUE, BREAK_OVERDUE = 12, 16
 
@@ -140,6 +143,10 @@ class Day(NamedTuple):
     kcal: int
 
 
+# The rule that set a week's calories, if it wasn't just the TDEE and the rate.
+Limit = Literal["cap", "results", "too fast", "floor"] | None
+
+
 @dataclass(frozen=True)
 class Week:
     """A week's calories, and what they were worked out from."""
@@ -148,7 +155,7 @@ class Week:
     # The day these were given: after the start, if they replaced others that week.
     since: dt.date
     kcal: int
-    limit: Literal["cap", "results", "floor"] | None
+    limit: Limit
     # What the calories would be without that limit, but with the others.
     without: int
     # Any before `since` keep the calories they had.
@@ -178,23 +185,35 @@ class Target(NamedTuple):
     plan: Week | None = None
 
 
-def working_calories(
+def recent_results(
     profile: Profile,
     history: list[Estimate],
     eaten: dict[dt.date, float],
     today: dt.date,
-) -> int | None:
-    """What was eaten over the last 4 weeks, if that cut all but met its rate."""
+    last: int | None,
+) -> tuple[int, Limit]:
+    """The least to eat after a cut that all but met its rate, and why.
+
+    That's what was eaten over the last 4 weeks, or more if the loss was clearly too
+    fast. `last` is the target before this one, if it was for the same phase.
+    """
+    none = 0, None
     if profile.phase != "cutting" or len(history) < 29:
-        return None
+        return none
     then, now = history[-29], history[-1]
     if (today - now.date).days > 7:
-        return None
+        return none
     logged = [kcal for day, kcal in eaten.items() if then.date <= day < now.date]
-    weekly = (now.weight_kg - then.weight_kg) / 4
-    if len(logged) < 14 or weekly > ON_TARGET * pace(profile, now):
-        return None
-    return round(fmean(logged))
+    weekly, target = (now.weight_kg - then.weight_kg) / 4, pace(profile, now)
+    if len(logged) < 14 or weekly > ON_TARGET * target:
+        return none
+    averaged = round(fmean(logged))
+    if weekly < TOO_FAST * target:
+        enough = round(fmean(logged) + (target - weekly) * KCAL_PER_KG / 7)
+        raised = min(enough, (last or averaged) + MOST_CHANGE)
+        if raised > averaged:
+            return raised, "too fast"
+    return averaged, "results"
 
 
 def plan_week(
@@ -224,19 +243,20 @@ def plan_week(
 
     now = history[-1]
     wanted = capped = round(now.tdee + pace(profile, now) * KCAL_PER_KG / 7)
+    last = None
     before = max((week for week in given if week < start), default=None)
     if before and same_phase(before):
         most = MOST_CHANGE * max(1, (start - before).days // 7)
         last = given[before].kcal
         capped = min(max(wanted, last - most), last + most)
 
-    working = working_calories(profile, history, eaten, today) or 0
+    working, reason = recent_results(profile, history, eaten, today, last)
     # The floor is for the plainest day, so the average has to sit above it.
     floor = round((profile.calorie_floor or 0) + fmean(extra) - min(extra))
     if max(capped, working) < floor:
         kcal, limit, without = floor, "floor", max(capped, working)
     elif capped < working:
-        kcal, limit, without = working, "results", max(capped, floor)
+        kcal, limit, without = working, reason, max(capped, floor)
     elif capped != wanted:
         kcal, limit, without = capped, "cap", max(wanted, working, floor)
     else:

@@ -23,12 +23,14 @@ Section = list[str]
 FOR_A_GUESS = ("height_cm", "age", "activity", "formula")
 LIMITS = {
     "cap": f"Held to {MOST_CHANGE} a week",
-    "results": "Recent loss is on target",
+    "results": "Recent loss meets target",
+    "too fast": "Recent loss is too fast",
     "floor": "This is your floor",
 }
 EASED = {
     "cap": "The rest of an earlier change",
     "results": "No longer set by recent loss",
+    "too fast": "No longer set by recent loss",
     "floor": "No longer at your floor",
 }
 
