@@ -38,13 +38,13 @@ def explain(error: ValueError) -> str:
     return f"{name}: {first['msg']}" if name else first["msg"]
 
 
-def _not_in_future(day: dt.date) -> dt.date:
+def not_in_future(day: dt.date) -> dt.date:
     if day > dt.date.today():
         raise ValueError(f"{day} is in the future")
     return day
 
 
-Day = Annotated[dt.date, AfterValidator(_not_in_future)]
+Day = Annotated[dt.date, AfterValidator(not_in_future)]
 Amount = Annotated[float, Field(ge=0)]
 Percent = Annotated[float, Field(gt=0, lt=100)]
 Length = Annotated[float, Field(gt=0, lt=500)]

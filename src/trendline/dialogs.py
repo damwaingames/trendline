@@ -5,7 +5,7 @@ from typing import ClassVar
 
 from textual.app import ComposeResult
 from textual.binding import BindingType
-from textual.containers import Horizontal, Vertical
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.events import Click
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Label, OptionList
@@ -27,7 +27,7 @@ class Ask(ModalScreen[bool]):
         self.question = question
 
     def compose(self) -> ComposeResult:
-        with Vertical(classes="question"):
+        with VerticalScroll(classes="question", can_focus=False):
             yield Label(self.question, markup=False)
             with Horizontal():
                 yield Button("Yes Y", id="yes")
@@ -118,9 +118,9 @@ def field(title: str, name: str, value: str = "") -> ComposeResult:
         yield Input(value, id=name, compact=True)
 
 
-def ending(note: str) -> ComposeResult:
+def ending(note: str, action: str = "Save") -> ComposeResult:
     yield Label(note, classes="help")
     yield Label(id="problem", markup=False)
     with Horizontal():
-        yield Button("Save ^S", id="save", variant="primary")
+        yield Button(f"{action} ^S", id="save", variant="primary")
         yield Button("Cancel Esc", id="cancel")

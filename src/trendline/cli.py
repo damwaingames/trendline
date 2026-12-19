@@ -52,11 +52,11 @@ from trendline.targets import (
     Week,
     macro_weight,
     macros,
-    week_of,
     weeks_cutting,
 )
 lazy from trendline.app import TrendlineApp
 lazy from trendline.model import KCAL_PER_KG
+lazy from trendline.report import overlaps
 lazy from trendline.week import (
     missing_for,
     past_week,
@@ -671,17 +671,10 @@ def show_days(profile: Profile, week: Week, per_kg: float | None) -> None:
 
 def confirm_replacing(week: Week, given: dict[dt.date, Target]) -> None:
     """Ask first, if a past week shares days with any that are saved."""
-    last = week.start + dt.timedelta(days=6)
-    overlapping = [day for day in given if week.start <= day <= last]
-    before = week_of(week.start - dt.timedelta(days=1), given)
-    if before and (week.start - before).days < 7:
-        overlapping.insert(0, before)
-    if not overlapping:
+    lines = overlaps(week, given)
+    if not lines:
         return
-    typer.echo("This overlaps weeks you already have:")
-    for day in overlapping:
-        fate = f"ends early, before {week.start}" if day < week.start else "is replaced"
-        typer.echo(f"  from {day}: {given[day].kcal} kcal a day, {fate}")
+    typer.echo("\n".join(lines))
     typer.echo(f"New, from {week.start}: {week.kcal} kcal a day")
     typer.confirm("Replace?", abort=True)
 
@@ -726,8 +719,7 @@ def show_targets(
             store.save_target(week)
         history, rests = found.history, store.breaks()
         given = {day: last for day, last in store.targets().items() if day <= today}
-        readings = [fat for fat in store.all(BodyFat) if fat.date <= today]
-        lean, aims = weight_basis(profile, week, history, readings)
+        lean, aims = weight_basis(profile, week, history, found.readings)
 
     now, unit = week.now, profile.weight_unit
     kg = KG_PER[unit]

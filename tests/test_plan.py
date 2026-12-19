@@ -1,11 +1,12 @@
+import re
 from datetime import date, timedelta
 
 import pytest
-from factories import accept
+from factories import accept, log_loss, old_target
 from textual.events import MouseDown, MouseUp
 from textual.widgets import OptionList
 
-from trendline.entries import WeighIn
+from trendline.entries import BodyFat, Food, WeighIn
 from trendline.profile import WEEKDAYS, Profile
 from trendline.store import Store
 
@@ -192,3 +193,114 @@ def test_long_names_leave_room_for_all_seven_days(drive, data_dir):
         assert week.scrollable_content_region.height == 8
 
     drive(steps)
+
+
+@pytest.fixture
+def losing(run, data_dir):
+    """Cutting, with all that the week from ten days ago needs, and a later DEXA."""
+    run("profile", "--height", "170cm", "--age", "40", "--activity", "1.5")
+    run("profile", "--formula", "midway", "--calorie-floor", "1500")
+    run("profile", "--phase", "cutting", "--rate", "0.5")
+    with Store(data_dir) as store:
+        log_loss(store, end=days_ago(10))
+        for n, percent in ((30, 30), (2, 20)):
+            store.save(
+                BodyFat(date=days_ago(n), method="dexa", low=percent, high=percent)
+            )
+
+
+def asked(pilot):
+    return pilot.app.screen.query_one("Ask Label").render().plain
+
+
+async def work_out(pilot, day):
+    await pilot.press("4", "p")
+    await fill(pilot, start=str(day))
+    await pilot.press("enter")
+
+
+def targets(data_dir):
+    with Store(data_dir) as store:
+        return store.targets()
+
+
+def test_a_past_week_is_the_same_as_on_the_command_line(drive, run, losing, data_dir):
+    def macros(text):
+        return re.findall(r"^(Protein|Fat|Carbs)\b[: ]+\D*(\d.*) g", text, re.MULTILINE)
+
+    shown = []
+
+    async def steps(pilot):
+        await work_out(pilot, days_ago(10))
+        shown.append(asked(pilot))
+        assert not targets(data_dir)
+        await pilot.press("y")
+
+    drive(steps)
+    saved = targets(data_dir)
+    result = run("targets", "--from", days_ago(10), answers="y\n")
+    assert result.exit_code == 0, result.output
+    assert list(saved) == [days_ago(10)]
+    assert saved == targets(data_dir)
+    assert f"{saved[days_ago(10)].kcal} kcal" in shown[0]
+    assert len(macros(shown[0])) == 3
+    assert macros(shown[0]) == macros(result.output)
+
+
+def test_a_past_week_that_cannot_be_worked_out_says_why(drive, run, losing, data_dir):
+    with Store(data_dir) as store:
+        (eaten,) = [f for f in store.all(Food) if f.date == days_ago(25)]
+        store.save(removing=[eaten])
+
+    async def steps(pilot):
+        await work_out(pilot, days_ago(10))
+        assert str(days_ago(25)) in problem(pilot)
+        assert str(days_ago(24)) not in problem(pilot)
+
+    drive(steps)
+    assert not targets(data_dir)
+
+
+def test_a_past_week_cannot_start_tomorrow(drive, run, losing, data_dir):
+    with Store(data_dir) as store:
+        log_loss(store, end=days_ago(-1), weighed=1)
+
+    async def steps(pilot):
+        await work_out(pilot, days_ago(-1))
+        assert problem(pilot)
+
+    drive(steps)
+
+
+def test_a_past_week_needs_a_phase(drive, run, losing, data_dir):
+    with Store(data_dir) as store:
+        store.save_profile(store.profile().model_copy(update={"phase": None}))
+
+    async def steps(pilot):
+        await work_out(pilot, days_ago(10))
+        assert "phase" in problem(pilot)
+
+    drive(steps)
+
+
+def test_a_past_week_shows_the_weeks_it_would_replace(drive, losing, data_dir):
+    ended, before, after = days_ago(18), days_ago(12), days_ago(8)
+    with Store(data_dir) as store:
+        for week, kcal in ((ended, 2700), (before, 3000), (after, 2900)):
+            old_target(store, week, kcal, "cutting")
+    old = targets(data_dir)
+
+    async def steps(pilot):
+        await work_out(pilot, days_ago(10))
+        # At most 150 below the week before.
+        assert all(kcal in asked(pilot) for kcal in ("3000", "2900", "2850"))
+        assert "2700" not in asked(pilot)
+        await pilot.press("n")
+        assert targets(data_dir) == old
+
+        await work_out(pilot, days_ago(10))
+        await pilot.press("y")
+
+    drive(steps)
+    kcal = {day: target.kcal for day, target in targets(data_dir).items()}
+    assert kcal == {ended: 2700, before: 3000, days_ago(10): 2850}

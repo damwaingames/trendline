@@ -14,6 +14,7 @@ from trendline.targets import (
     Target,
     Week,
     macros,
+    week_of,
     weeks_cutting,
 )
 from trendline.week import ThisWeek, per_kg_of
@@ -111,12 +112,12 @@ def span(ends_: tuple[float, float]) -> str:
     return ends(round(ends_[0]), round(ends_[1]))
 
 
-def food(store: Store, found: ThisWeek) -> Section:
+def food(found: ThisWeek) -> Section:
     """Macros, and the calories and carbs of each kind of day when they differ."""
     week = found.offer or found.saved
     if week is None:
         return []
-    per_kg = per_kg_of(store, found, week)
+    per_kg = per_kg_of(found, week)
     lines = []
     if per_kg:
         grams = macros(found.profile, week.kcal, per_kg)
@@ -137,6 +138,30 @@ def food(store: Store, found: ThisWeek) -> Section:
                 line += f" {span(macros(found.profile, kcal, per_kg).carbs):>7}"
             lines.append(line)
     return lines
+
+
+def overlaps(week: Week, given: dict[dt.date, Target]) -> list[str]:
+    """What saving a past week does to the saved ones that share days with it."""
+    last = week.start + dt.timedelta(days=6)
+    found = [day for day in given if week.start <= day <= last]
+    before = week_of(week.start - dt.timedelta(days=1), given)
+    if before and (week.start - before).days < 7:
+        found.insert(0, before)
+    if not found:
+        return []
+    lines = ["This overlaps weeks you already have:"]
+    for day in found:
+        fate = f"ends early, before {week.start}" if day < week.start else "is replaced"
+        lines.append(f"  from {day}: {given[day].kcal} kcal a day, {fate}")
+    return lines
+
+
+def past(found: ThisWeek, week: Week, given: dict[dt.date, Target]) -> str:
+    """A past week's targets, and what saving them would replace."""
+    lines = [f"Week from {week.start}: {week.kcal} kcal a day"]
+    if week.limit:
+        lines.append(LIMITS[week.limit])
+    return "\n".join([*lines, *food(found), "", *overlaps(week, given), "Save it?"])
 
 
 def rate(found: ThisWeek) -> Section:
@@ -204,7 +229,7 @@ def read_report(store: Store, found: ThisWeek, today: dt.date) -> list[Section]:
     breaks = store.breaks()
     sections = [
         this_weeks_targets(found, breaks),
-        food(store, found),
+        food(found),
         rate(found),
         rests(found, breaks, store.targets(), today),
         missing_days(store, today),

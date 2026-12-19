@@ -12,7 +12,7 @@ from textual.widgets import DataTable, Label, OptionList
 
 from trendline.describe import short_date
 from trendline.dialogs import Ask, Form, Pick, ending, field
-from trendline.entries import number
+from trendline.entries import not_in_future, number
 from trendline.page import DAY, Page, refill
 from trendline.planning import (
     remove_type,
@@ -23,9 +23,10 @@ from trendline.planning import (
     weekdays_of,
 )
 from trendline.profile import WEEKDAYS
+from trendline.report import needed, past
 from trendline.store import Store
 from trendline.targets import Break, calories_on, week_extras, week_of
-from trendline.week import this_week
+from trendline.week import ThisWeek, missing_for, past_week, this_week
 
 
 class DayType(Pick[None]):
@@ -111,6 +112,34 @@ class BreakDialog(Form):
         )
 
 
+class PastWeek(Form):
+    """The date to work out a week from. The week is in `found` once it's done."""
+
+    found: ThisWeek
+
+    def __init__(self, store: Store) -> None:
+        super().__init__()
+        self.store = store
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="question"):
+            yield Label("Work out a past week, as if you'd asked then.")
+            yield from field("First day", "start")
+            yield from ending(
+                "It needs food on each of the 28 days before. Nothing is saved until "
+                "you've seen the targets.",
+                "Work out",
+            )
+
+    def save(self) -> None:
+        start = not_in_future(read_date(self.typed("start")))
+        if gaps := missing_for(self.store, start):
+            raise ValueError(f"Log these first: {', '.join(gaps)}.")
+        self.found = past_week(self.store, start)
+        if needs := needed(self.found):
+            raise ValueError(needs[0])
+
+
 def read_date(text: str) -> dt.date:
     try:
         return dt.date.fromisoformat(text)
@@ -134,6 +163,7 @@ class Editable(DataTable):
 
 
 class Plan(Page):
+    BINDINGS: ClassVar[list[BindingType]] = [("p", "past", "Past week")]
     SUB_TITLE = "Enter: edit, Tab: next list"
 
     def __init__(self, name: str, store: Store) -> None:
@@ -230,6 +260,24 @@ class Plan(Page):
                 self.reload()
 
         self.app.push_screen(Ask(question), remove)
+
+    def action_past(self) -> None:
+        form = PastWeek(self.store)
+
+        def ask(done: bool | None) -> None:
+            week = form.found.offer if done else None
+            if not week:
+                return
+
+            def save(yes: bool | None) -> None:
+                if yes:
+                    self.store.save_target(week)
+                    self.reload()
+
+            question = past(form.found, week, self.store.targets())
+            self.app.push_screen(Ask(question), save)
+
+        self.app.push_screen(form, ask)
 
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
         self.open(event.data_table.id or "", event.row_key.value or "")

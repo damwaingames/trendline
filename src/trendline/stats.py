@@ -291,7 +291,7 @@ def day_targets(
 
 def food(store: Store, found: ThisWeek, today: dt.date, count: int) -> dict[str, Stat]:
     profile, given, changed = store.profile(), store.targets(), store.changed_days()
-    per_kg = per_kg_of(store, found, found.saved) if found.saved else None
+    per_kg = per_kg_of(found, found.saved) if found.saved else None
     week = week_of(today, given)
     now = day_targets(profile, given[week].kcal if week else None, per_kg)
 

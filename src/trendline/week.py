@@ -58,6 +58,8 @@ class ThisWeek:
     history: list[Estimate]
     has_tdee: bool
     missing: list[str]
+    # Body fat, up to the day this is for.
+    readings: list[BodyFat]
     # The break that's on now, or the next one.
     rest: Break | None
     saved: Week | None
@@ -91,11 +93,20 @@ def this_week(store: Store, today: dt.date) -> ThisWeek:
     if saved and not offer:
         week = week_of(saved.start - dt.timedelta(days=1), given)
         before = as_week(week, given[week], profile, history, changed) if week else None
-    return ThisWeek(profile, history, has_tdee, missing, rest, saved, offer, before)
+    readings = readings_by(store, today)
+    return ThisWeek(
+        profile, history, has_tdee, missing, readings, rest, saved, offer, before
+    )
+
+
+def readings_by(store: Store, day: dt.date) -> list[BodyFat]:
+    return [fat for fat in store.all(BodyFat) if fat.date <= day]
 
 
 def missing_for(store: Store, start: dt.date) -> list[str]:
     """What has to be logged before the week from a past date can be worked out."""
+    if start.toordinal() <= 28:
+        raise ValueError(f"{start} is too early")
     weights, eaten = store.weights(), store.calories()
     before = [start - dt.timedelta(days=n) for n in range(28, 0, -1)]
     found = [f"food on {day}" for day in before if day not in eaten]
@@ -113,7 +124,10 @@ def past_week(store: Store, start: dt.date) -> ThisWeek:
     if history and not missing:
         eaten, given, changed = store.calories(), store.targets(), store.changed_days()
         offer = plan_week(profile, history, eaten, given, changed, start, start)
-    return ThisWeek(profile, history, has_tdee, missing, rest, None, offer, None)
+    readings = readings_by(store, start)
+    return ThisWeek(
+        profile, history, has_tdee, missing, readings, rest, None, offer, None
+    )
 
 
 def as_week(
@@ -160,7 +174,8 @@ def weight_basis(
     return lean, goals(profile, lean, week.now.weight_kg)
 
 
-def per_kg_of(store: Store, found: ThisWeek, week: Week) -> float | None:
+def per_kg_of(found: ThisWeek, week: Week) -> float | None:
     """The kg that a week's protein and fat are worked out from, if it's known."""
-    readings = store.all(BodyFat)
-    return macro_weight(*weight_basis(found.profile, week, found.history, readings))
+    return macro_weight(
+        *weight_basis(found.profile, week, found.history, found.readings)
+    )
