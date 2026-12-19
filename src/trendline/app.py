@@ -8,11 +8,11 @@ from typing import ClassVar, get_args
 
 from rich.text import Text
 from textual.app import App, ComposeResult
-from textual.binding import BindingType
+from textual.binding import Binding, BindingType
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.message import Message
 from textual.screen import ModalScreen, Screen
-from textual.widgets import Button, DataTable, Footer, Header, Input, Label, Select
+from textual.widgets import Button, DataTable, Footer, Input, Label, Select
 
 from trendline.describe import NUTRIENTS, describe, ends, label
 from trendline.entries import (
@@ -408,36 +408,54 @@ class Confirm(ModalScreen[bool]):
         self.dismiss(event.button.id == "yes")
 
 
-class Home(Screen[None]):
+class Page(Screen[None]):
+    """One of the app's main screens, under the bar that switches between them."""
+
+    def __init__(self, name: str, store: Store) -> None:
+        super().__init__(name)
+        self.store = store
+
+    def compose(self) -> ComposeResult:
+        with Horizontal(id="bar"):
+            for key, page in enumerate(PAGES, 1):
+                yield Label(
+                    f"[@click=app.switch_mode('{page}')] {key} {page.title()} [/]",
+                    id=f"to_{page}",
+                    classes="current" if page == self.name else "",
+                )
+            yield Label(self.sub_title or "", id="hint")
+        yield from self.contents()
+        yield Footer()
+
+    def contents(self) -> ComposeResult:
+        yield Label("Nothing here yet.", classes="empty")
+
+
+class Log(Page):
     """Everything logged, newest first."""
 
     BINDINGS: ClassVar[list[BindingType]] = [
-        ("l", "log_day", "Log a day"),
         ("m", "measure", "Measurements"),
-        ("s", "settings", "Settings"),
         ("d,delete", "remove", "Remove"),
-        ("q", "app.quit", "Quit"),
     ]
 
-    def __init__(self, store: Store) -> None:
-        super().__init__()
-        self.store = store
+    SUB_TITLE = "Enter edits a day"
+
+    def __init__(self, name: str, store: Store) -> None:
+        super().__init__(name, store)
         self.entries: list[Entry] = []
 
-    def compose(self) -> ComposeResult:
-        yield Header()
+    def contents(self) -> ComposeResult:
         yield DataTable(cursor_type="row")
-        yield Label("Nothing logged yet. Press L to log a day.", id="empty")
-        yield Footer()
+        yield Label("Nothing logged yet. Press L to log a day.", classes="empty")
 
     def on_mount(self) -> None:
-        self.sub_title = "Enter edits a day"
         self.query_one(DataTable).add_columns("Date", "Logged")
-        self.reload()
-        if self.store.is_new():
-            self.action_settings()
 
-    def reload(self, *_: object) -> None:
+    def on_screen_resume(self) -> None:
+        self.reload()
+
+    def reload(self) -> None:
         found = [*self.store.all(kind) for kind in KINDS]
         self.entries = sorted(found, key=lambda entry: entry.date, reverse=True)
         profile = self.store.profile()
@@ -447,18 +465,10 @@ class Home(Screen[None]):
         for entry in self.entries:
             table.add_row(str(entry.date), Text(describe(entry, profile)))
         table.move_cursor(row=row)
-        self.query_one("#empty").display = not self.entries
-
-    def action_log_day(self) -> None:
-        today = dt.date.today()
-        self.app.push_screen(daily_dialog(self.store, today, today - DAY), self.reload)
+        self.query_one(".empty").display = not self.entries
 
     def action_measure(self) -> None:
-        dialog = measurements_dialog(self.store, dt.date.today())
-        self.app.push_screen(dialog, self.reload)
-
-    def action_settings(self) -> None:
-        self.app.push_screen(SettingsDialog(self.store), self.reload)
+        self.app.push_screen(measurements_dialog(self.store, dt.date.today()))
 
     def action_remove(self) -> None:
         if not self.entries:
@@ -476,25 +486,46 @@ class Home(Screen[None]):
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
         entry = self.entries[event.cursor_row]
         if isinstance(entry, Measurements):
-            dialog = measurements_dialog(self.store, entry.date)
-            self.app.push_screen(dialog, self.reload)
+            self.app.push_screen(measurements_dialog(self.store, entry.date))
             return
         weighed = eaten = entry.date
         if isinstance(entry, Food):
             weighed = min(entry.date + DAY, dt.date.today())
         else:
             eaten = entry.date - DAY
-        dialog = daily_dialog(self.store, weighed, eaten, entry)
-        self.app.push_screen(dialog, self.reload)
+        self.app.push_screen(daily_dialog(self.store, weighed, eaten, entry))
+
+
+PAGES = {"home": Page, "charts": Page, "body": Page, "plan": Page, "log": Log}
 
 
 class TrendlineApp(App[None]):
     TITLE = "trendline"
     CSS_PATH = "app.tcss"
+    DEFAULT_MODE = "home"
+    BINDINGS: ClassVar[list[BindingType]] = [
+        Binding(str(key), f"switch_mode('{page}')", page.title(), show=False)
+        for key, page in enumerate(PAGES, 1)
+    ] + [
+        ("escape", "switch_mode('home')", "Home"),
+        ("l", "log_day", "Log a day"),
+        ("s", "settings", "Settings"),
+        ("q", "quit", "Quit"),
+    ]
 
     def __init__(self, store: Store) -> None:
         super().__init__()
         self.store = store
+        for name, page in PAGES.items():
+            self.add_mode(name, partial(page, name, store))
 
     def on_mount(self) -> None:
-        self.push_screen(Home(self.store))
+        if self.store.is_new():
+            self.action_settings()
+
+    def action_log_day(self) -> None:
+        today = dt.date.today()
+        self.push_screen(daily_dialog(self.store, today, today - DAY))
+
+    def action_settings(self) -> None:
+        self.push_screen(SettingsDialog(self.store))

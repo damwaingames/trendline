@@ -127,7 +127,7 @@ Rough layout at 80x24, with made-up numbers. Each small widget has a graph like 
   Check: remove one of two body fat readings on the same date, and the other stays. Enter a DEXA and an estimate, and see `targets` use them. Ask for targets on maintenance for one day in the middle of a cut, and the count carries on. Do it for a week, and the count restarts.
 - [x] **5b. The app: setup and logging.** First-run setup, the daily and measurements dialogs, "Save and next". Removing entries, and entering a DEXA or an estimate, work here too. In the dialogs, clearing a field that had a value empties it.
   Check: drive it with Textual's test pilot: set up a new user, enter a week's backlog, then edit one day, clear one macro, and remove one of two body fat readings on the same date. Enter a DEXA and an estimate, and see `targets` use them.
-- [ ] **6a. Screen bar.** Five screens and the keys to switch between them. The current list of entries moves to Log as it is. The others are empty for now.
+- [x] **6a. Screen bar.** Five screens and the keys to switch between them. The current list of entries moves to Log as it is. The others are empty for now.
   Check: with the test pilot, reach every screen by number key and mouse, go back with Escape, and log a day from each one. Typing digits in a dialog doesn't switch screens.
 - [ ] **6b. Home widgets.** The default widgets with their graphs, moving between them, and what each shows with little data. Enter opens an empty chart screen for now.
   Check: tests for the minimum ranges, gaps on missed days, bars starting at zero, a bar over its target, and a target that changed partway through the 7 days. Screenshots at 80x24 and 120x36, with full history and with none.

@@ -84,10 +84,33 @@ DatePanel .field Label {
     margin: 0 1 0 0;
 }
 
-#empty {
+.empty {
     padding: 1;
 }
 
 DataTable {
     height: 1fr;
+}
+
+#bar {
+    height: 1;
+    background: $panel;
+}
+
+#bar Label {
+    link-style: none;
+    link-color: $foreground;
+}
+
+#bar .current {
+    background: $primary;
+    link-color: auto;
+    text-style: bold;
+}
+
+#bar #hint {
+    width: 1fr;
+    padding: 0 1 0 0;
+    text-align: right;
+    color: $text-muted;
 }

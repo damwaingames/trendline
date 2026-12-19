@@ -80,7 +80,7 @@ def test_clearing_a_macro_empties_only_that_one(drive, settled, data_dir):
         store.save(food, Food(date=days_ago(9), kcal=1800))
 
     async def steps(pilot):
-        await pilot.press("enter")
+        await pilot.press("5", "enter")
         await fill(pilot, fat_g="")
         await pilot.press("ctrl+s")
 
@@ -124,6 +124,7 @@ def test_removing_one_of_two_readings_asks_first(drive, settled, data_dir):
         store.save(scale, dexa, WeighIn(date=days_ago(4), weight_kg=80))
 
     async def steps(pilot):
+        await pilot.press("5")
         table = pilot.app.screen.query_one(DataTable)
         rows = [str(table.get_row_at(n)[1]) for n in range(table.row_count)]
         table.move_cursor(row=next(n for n, row in enumerate(rows) if "DEXA" in row))
@@ -170,12 +171,12 @@ def test_measurements_are_entered_then_edited(drive, data_dir):
         store.save_profile(Profile(measurement_unit="in"))
 
     async def enter(pilot):
-        await pilot.press("m")
+        await pilot.press("5", "m")
         await fill(pilot, waist="40", left_calf="15.5")
         await pilot.press("ctrl+s")
 
     async def edit(pilot):
-        await pilot.press("enter")
+        await pilot.press("5", "enter")
         await fill(pilot, left_calf="", hip="42")
         await pilot.press("ctrl+s")
 
@@ -243,7 +244,7 @@ def test_an_old_scale_is_only_used_for_the_reading_that_was_opened(
         store.save(old)
 
     async def steps(pilot):
-        await pilot.press("enter")
+        await pilot.press("5", "enter")
         await fill(pilot, fat_scale="31")
         await pilot.press("ctrl+n")
         await fill(pilot, fat_scale="32")
@@ -269,7 +270,7 @@ def test_an_entry_is_saved_on_the_date_that_was_typed(
     drive, settled, data_dir, key, field, back, value
 ):
     async def steps(pilot):
-        await pilot.press(key)
+        await pilot.press("5", key)
         await fill(pilot, **{field: str(days_ago(back))}, **value)
         await pilot.press("ctrl+s")
 
@@ -290,5 +291,44 @@ def test_save_and_next_moves_each_date_by_one_day(drive, settled):
             pilot.app.screen.query_one(f"#{n}").value for n in ("weighed", "eaten")
         ]
         assert dates == [str(days_ago(8)), str(days_ago(10))]
+
+    drive(steps)
+
+
+def test_each_screen_is_reached_by_its_number_and_by_mouse(drive, settled):
+    async def steps(pilot):
+        for key, screen in enumerate(("home", "charts", "body", "plan", "log"), 1):
+            await pilot.press(str(key))
+            assert pilot.app.current_mode == screen
+            await pilot.press("escape")
+            assert pilot.app.current_mode == "home"
+            await pilot.click(f"#to_{screen}")
+            assert pilot.app.current_mode == screen
+
+    drive(steps)
+
+
+def test_a_day_logged_from_any_screen_shows_in_the_log(drive, settled):
+    async def steps(pilot):
+        await pilot.press("5")
+        for key in "12345":
+            await pilot.press(key, "l")
+            await fill(pilot, weight=f"8{key}")
+            await pilot.press("ctrl+s", "5")
+            (row,) = pilot.app.screen.query_one(DataTable).rows
+            shown = pilot.app.screen.query_one(DataTable).get_row(row)
+            assert str(shown[1]) == f"8{key} kg"
+
+    drive(steps)
+
+
+def test_digits_in_a_dialog_do_not_switch_screens(drive, settled):
+    async def steps(pilot):
+        await pilot.press("l", "5", "4")
+        dialog = pilot.app.screen
+        assert dialog.query_one("#weight", Input).value == "54"
+        dialog.query_one("#save").focus()
+        await pilot.press("3")
+        assert pilot.app.screen is dialog
 
     drive(steps)
