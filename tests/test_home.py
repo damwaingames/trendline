@@ -7,8 +7,8 @@ from factories import accept, log_loss, log_readings, save_week
 from textual.widgets import Input
 from textual.widgets._footer import FooterKey
 
-from trendline.app import Tile
 from trendline.entries import BodyFat, Food, Measurements, WeighIn
+from trendline.home import Tile
 from trendline.profile import WEEKDAYS, WIDGETS, Profile
 from trendline.store import Store
 
