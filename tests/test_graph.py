@@ -1,3 +1,5 @@
+from datetime import date
+
 import pytest
 
 from trendline.graph import (
@@ -11,6 +13,7 @@ from trendline.graph import (
     lines,
     share_bars,
 )
+from trendline.stats import Bars, days_to
 
 
 def drawn(rows):
@@ -140,3 +143,28 @@ def test_a_range_shows_which_side_of_each_end_a_bar_is_on(most):
     sides = [[tall[n] > end for end in up[n]] for n in range(4)]
     assert sides == [[True, True], [True, False], [False, False], [False, False]]
     assert tall[2] > tall[3] > 0
+
+
+@pytest.mark.parametrize(
+    ("targets", "most", "places"),
+    [
+        pytest.param([2100, 2300], 7000, [1, 1.5], id="one huge day"),
+        pytest.param(
+            [2000, 2200, 2400, 2600, 2760], 0, [1, 1.5, 2, 2.5, 2.5], id="too few rows"
+        ),
+        pytest.param([2100, 2200, 2300], 0, [1.5, 2, 2], id="some under 5%"),
+        pytest.param([2200, 2300], 0, [2, 2], id="under 5%"),
+        pytest.param([0, 50], 0, [1, 2], id="no carbs"),
+    ],
+)
+def test_small_graphs_keep_different_targets_apart(targets, most, places):
+    # Each target has a day over it and a day under it, and the huge day is the last.
+    values = [end + by for end in targets for by in (10, -10)] + [most]
+    marks_for = [(end,) for end in targets for _ in range(2)] + [(targets[-1],)]
+    days = days_to(date(2026, 1, 1), len(values))
+    rows = Bars(days, values, marks_for, "kcal").draw(2 * len(values), 4)[:-1]
+    tall, up = heights(rows), marks(rows)
+    for n, place in enumerate(places):
+        over, under = 4 * n, 4 * n + 2
+        assert up[over] == up[under] == (place,)
+        assert tall[over] > place >= tall[under]

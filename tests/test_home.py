@@ -606,3 +606,27 @@ def test_a_widget_that_is_off_has_an_empty_box(drive, settled):
         assert boxes(pilot) == [False] + [True] * 6 + [False] * 2
 
     drive(steps)
+
+
+def test_day_types_with_different_targets_have_their_own_lines(drive, data_dir):
+    # 2300 kcal on boxing days and 2100 on the others, which is under half a row.
+    boxing = [WEEKDAYS[days_ago(n).weekday()] for n in (6, 4, 2)]
+    with Store(data_dir) as store:
+        store.save_profile(
+            Profile(
+                phase="cutting",
+                day_types={"boxing": 200},
+                usual_week=dict.fromkeys(boxing, "boxing"),
+            )
+        )
+        store.save(WeighIn(date=days_ago(0), weight_kg=80))
+        store.save(*(Food(date=days_ago(n), kcal=2200) for n in range(1, 8)))
+        old_target(store, days_ago(7), 2186, "cutting")
+
+    async def steps(pilot):
+        up = marked(tile(pilot, "kcal"))
+        high, low = up[1], up[0]
+        assert high > low
+        assert up == [low, high, low, high, low, high, low]
+
+    drive(steps)

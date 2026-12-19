@@ -20,6 +20,7 @@ from trendline.graph import (
     line_scale,
     lines,
     share_bars,
+    spread,
 )
 from trendline.profile import CM_PER, KG_PER, Profile
 from trendline.store import Store
@@ -68,7 +69,8 @@ class Bars:
         values, targets = zip(*shared, strict=True)
         columns = [centre(width, len(values), n) for n in range(len(values))]
         per = bar_scale(values, targets, height - 1)
-        rows = bars(values, targets, per, width, height - 1)
+        places = spread(targets, per, height - 1)
+        rows = bars(values, targets, per, width, height - 1, places)
         return [*rows, labels(self.days, columns, width)]
 
 

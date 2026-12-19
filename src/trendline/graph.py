@@ -1,9 +1,9 @@
 """Small graphs made of text. Every graph is rows of (text, style) pieces."""
 
 import datetime as dt
-from collections.abc import Callable, Sequence
-from itertools import pairwise
-from math import ceil
+from collections.abc import Callable, Mapping, Sequence
+from itertools import combinations, pairwise
+from math import ceil, inf
 from statistics import fmean
 
 Cell = tuple[str, str]
@@ -13,6 +13,8 @@ DATA, MARK = "$primary", "$text-muted"
 # The app works out these two oranges, so that each is clear on what's behind it.
 TARGET, TARGET_ON_BAR = "$target", "$target-on-bar on $primary"
 MOST_LETTERS = 14
+# Small graphs keep targets apart when one is at least this many times another.
+FAR = 1.05
 # The bit for each dot in a braille character, by row and then column.
 BRAILLE = ((0x01, 0x08), (0x02, 0x10), (0x04, 0x20), (0x40, 0x80))
 
@@ -129,18 +131,44 @@ def bar_scale(
     return per
 
 
+def spread(
+    targets: Sequence[tuple[float, ...]], per: float, height: int
+) -> dict[float, int]:
+    """How many half rows up each target goes, with clearly different ones kept apart.
+
+    If there aren't enough rows, the closest ones share a line.
+    """
+    ends = sorted({target[0] for target in targets if len(set(target)) == 1})
+    nearest = [max(2, round(end * per / 4)) for end in ends]
+    ratios = {
+        (low, high): round(ends[high] / ends[low], 6) if ends[low] else inf
+        for low, high in combinations(range(len(ends)), 2)
+    }
+    for least in sorted({ratio for ratio in ratios.values() if ratio >= FAR}):
+        up = [*nearest]
+        for (low, high), ratio in reversed(ratios.items()):
+            up[low] = min(up[low], up[high] - (ratio >= least))
+        up = [max(2, place) for place in up]
+        for (low, high), ratio in ratios.items():
+            up[high] = max(up[high], up[low] + (ratio >= least))
+        if up[-1] < 2 * height:
+            return dict(zip(ends, up, strict=True))
+    return dict(zip(ends, nearest, strict=True))
+
+
 def bars(
     values: Points,
     targets: Sequence[tuple[float, ...]],
     per: float,
     width: int,
     height: int,
+    lines_up: Mapping[float, int] | None = None,
 ) -> list[list[Cell]]:
     """A bar for each day, up from zero. A missed day leaves a gap.
 
     A target is drawn over the bars, to the nearest half row above the bottom one. Bars
     near one are nudged to the side of it they belong on. A day with a range has a line
-    for each end.
+    for each end. `lines_up` gives other places for single targets, in half rows.
     """
     cells: dict[tuple[int, int], Cell] = {}
     for n, value in enumerate(values):
@@ -149,6 +177,8 @@ def bars(
             level = max(1, level)
         ends = sorted(set(targets[n]))
         marks = [4 * max(2, round(end * per / 4)) for end in ends]
+        if lines_up and len(ends) == 1:
+            marks = [4 * lines_up[ends[0]]]
         if len({up // 8 for up in marks}) < len(marks):
             # Both ends are in one row, which only has space for one line.
             high = max(16, marks[-1] // 8 * 8)
