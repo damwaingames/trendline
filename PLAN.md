@@ -37,7 +37,9 @@ A terminal app that turns raw weigh-ins and daily food totals into a trend weigh
 **Body fat**
 - MacroFactor exports don't say where a reading came from, so importing asks for the source, by date range.
 - Each reading records its source (DEXA, by eye, or which scale and mode) and can be a range. Never trend across sources.
-- Scale body fat is only used to report how wrong the scale looks. It never feeds trend, TDEE, goals or targets.
+- Scale body fat is only used to report how the scale compares. It never feeds trend, TDEE, goals or targets.
+- The scale report's main question is whether the scale moves when it should. It compares how far the scale has moved with how far the app's own estimate has, and says whether the gap is growing or closing. It says that the estimate assumes how much of the loss is lean, and marks DEXA readings as the strongest check.
+- After resetting a scale, the user gives it a new name in settings. The report starts a new section and keeps the old one to compare.
 
 **TDEE**
 - Worked out from intake and weight only, with a range. No manual override.
@@ -50,7 +52,7 @@ A terminal app that turns raw weigh-ins and daily food totals into a trend weigh
 **Targets**
 - Calculated weekly on request: calories = TDEE adjusted for phase and rate, never below the floor. If the floor wins, say what rate it allows.
 - When cutting, if the last 4 weeks' loss is already at or above the target rate, don't set calories below what was actually averaged over those weeks, and say why. The TDEE estimate can lag, and recent results are better evidence. This beats the weekly cap, and the floor beats both.
-- Changes capped at 150 kcal a week, except when a break starts or ends, or the phase changes. Asking again within seven days replaces that week's target, unless the phase changed or a break started or ended, which starts a new week. The cap applies to the daily average.
+- Changes capped at 150 kcal a week, except when a break starts or ends, or the phase changes. Within seven days the week's target stays, unless the rate, phase, day types or breaks change, which replaces it. If the phase changed or a break started or ended, that starts a new week. The cap applies to the daily average.
 - Days can differ. The user names day types (such as boxing, lifting, running, rest), gives each one extra calories or none, and sets which weekdays they fall on. A week's plan can be changed without changing the usual pattern.
 - Extra calories go to carbs. Protein and the fat floor stay the same. Other days drop so the weekly total still matches the target rate.
 - The calorie floor applies to every day. If the extras would push other days below it, the weekly total rises, and the app shows the slower rate that gives.
@@ -62,6 +64,52 @@ A terminal app that turns raw weigh-ins and daily food totals into a trend weigh
 
 **Measurements**
 - BMI, waist-to-hip and waist-to-height always. UK dress and bra sizes optional. Dress size compares chest (not underbust), waist and hip with the size table and takes the largest.
+
+**App screens**
+- A bar along the top shows five screens, switched with the number keys: 1 Home, 2 Charts, 3 Body, 4 Plan, 5 Log. Letters do things, and Escape goes back to home. Logging a day and settings work from every screen. Keyboard first, with the mouse working too, and everything usable at 80x24.
+- Home is mostly for a weekly check-in. Daily logging is more often done from the command line. No streaks, nagging or red for going over.
+
+**Home**
+- The weekly report stays on the left: calories and macros with the change from last week and why, the calories for each kind of day when days differ, actual and target rate, weeks since the last break and the next one planned, and days missing in the last week. The actual rate comes from the trend over the last 4 weeks, or since the first weigh-in if that's shorter.
+- Widgets are on the right and scroll. The first one is large. The rest are small, three across at 80x24.
+- Default widgets, in order: weight, TDEE, calories, protein, fat, carbs, fibre. Body fat and each measurement can be turned on. E lists every stat to tick and move up or down, saved with the profile.
+- Opening the app never changes targets. When a new week is due, home shows old and new, and A accepts. Changing the rate, phase, day types or breaks midweek offers updated targets the same way, and so does a planned break starting or ending. New weigh-ins and food alone don't.
+- The `targets` command follows the same rule. Midweek it shows the saved targets unchanged. When a new week is due, or one of those changes happens, it works out new ones and saves them without asking.
+- Food is bars from zero, with gaps for missed days. Each day is marked with the target it had at the time. Past macro targets aren't saved, so they're recalculated from that week's calories. A bar over its target shows above the mark. Fibre has an optional target, blank by default.
+- Weight, TDEE, body fat and measurements are lines. They don't start at zero, but always cover at least 2 kg, 300 kcal, 4 points or 4 cm. On weight, the trend is the line and scale readings are dots.
+- W switches daily widgets between 7, 14 and 28 days. Food ends yesterday, because today's isn't logged until tomorrow. Measurements show the last 7 values.
+- The body fat widget shows the app's own estimate with its range, never scale readings.
+- Arrow keys or the mouse move between widgets. Enter opens that stat's chart.
+- With little data the layout stays the same, and each widget says what it needs. If a setting is missing, the report names it and opens settings. While TDEE is mostly a guess, its widget says so.
+
+Rough layout at 80x24, with made-up numbers. Each small widget has a graph like the ones shown:
+
+```
+ 1 Home  2 Charts  3 Body  4 Plan  5 Log               Sat 19 Dec · last 7 days
+                          ┏━ Weight ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 82.1 kg ┓
+ THIS WEEK                ┃ trend, -0.35 in 7 days                             ┃
+ 2150 → 2090 kcal a day   ┃    •                                               ┃
+ TDEE estimate fell by 60 ┃    ⢀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⡀•                     •           ┃
+ a to accept              ┃           •     ⠈⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠑⠒⠒⠒⠒⠒⠒⠒⠒⠒⠒⠒⠒⠒•    ┃
+                          ┃                                 •                  ┃
+ Protein  110 g           ┃    S      M      T      W       T      F      S    ┃
+ Fat      45 g or more    ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+ Carbs    311 g           ┌─ TDEE ─── 2540 ┐┌─ Calories 2165 ┐┌─ Protein ─ 108 ┐
+                          │ 2410 to 2670   ││ target 2150    ││ target 110     │
+ RATE                     │                ││ ▁▁▁▁▁▁▁▁▁▁▁▁▁  ││ ▁▁▁▁▁▁▁▁▁▁▂▁▁  │
+ Losing 0.42% a week      │  ⠒⠒⠒⠒⠒⠒⠒⠤⠤⠤⠤⠤⠄ ││ █ █ ▇   █ █ █  ││ █ ▆ █   ▇ █ ▆  │
+ Target 0.5%              │                ││ █ █ █   █ █ █  ││ █ █ █   █ █ █  │
+                          │ S M T W T F S  ││ S S M T W T F  ││ S S M T W T F  │
+ BREAK                    └────────────────┘└────────────────┘└────────────────┘
+ 9 weeks since the last   ┌─ Fat ──── 61 g ┐┌─ Carbs ─ 294 g ┐┌─ Fibre ── 27 g ┐
+ Next 4 to 17 Jan         │                ││                ││                │
+```
+
+**Other screens**
+- Charts: one large chart at a time. Left and right change the stat. W switches between 1, 3 and 6 months, 1 year and everything, starting at 3 months. Breaks are shaded, and TDEE shows its range as a band.
+- Body: a table of measurements, ratios and BMI with the latest value and the change since the last and the first. Enter opens a row's chart. Dress and bra sizes can be turned on. The scale report goes below. Numbers only, with no healthy ranges or labels.
+- Plan: this week's days, the usual week with its day types, and breaks. Tab moves between them, Enter edits, N adds, and D removes after asking. Enter on a day in this week changes only that date.
+- Log: one row per day, newest first, with empty rows for missed days. Enter opens that date's weight and food together. "Log a day" still pairs today's weight with yesterday's food. M opens measurements. D lists the day's entries and asks which to remove. G goes to a date, and `[` and `]` move a month.
 
 ## Steps
 
@@ -79,8 +127,24 @@ A terminal app that turns raw weigh-ins and daily food totals into a trend weigh
   Check: remove one of two body fat readings on the same date, and the other stays. Enter a DEXA and an estimate, and see `targets` use them. Ask for targets on maintenance for one day in the middle of a cut, and the count carries on. Do it for a week, and the count restarts.
 - [x] **5b. The app: setup and logging.** First-run setup, the daily and measurements dialogs, "Save and next". Removing entries, and entering a DEXA or an estimate, work here too. In the dialogs, clearing a field that had a value empties it.
   Check: drive it with Textual's test pilot: set up a new user, enter a week's backlog, then edit one day, clear one macro, and remove one of two body fat readings on the same date. Enter a DEXA and an estimate, and see `targets` use them.
-- [ ] **6. The app: views.** Trend chart, TDEE with range, targets, phase and breaks, measurements and ratios, scale accuracy report.
-  Check: screenshots using made-up data at a normal and a small terminal size, with full history and with none.
+- [ ] **6a. Screen bar.** Five screens and the keys to switch between them. The current list of entries moves to Log as it is. The others are empty for now.
+  Check: with the test pilot, reach every screen by number key and mouse, go back with Escape, and log a day from each one. Typing digits in a dialog doesn't switch screens.
+- [ ] **6b. Home widgets.** The default widgets with their graphs, moving between them, and what each shows with little data. Enter opens an empty chart screen for now.
+  Check: tests for the minimum ranges, gaps on missed days, bars starting at zero, a bar over its target, and a target that changed partway through the 7 days. Screenshots at 80x24 and 120x36, with full history and with none.
+- [ ] **6c. The weekly report.** The left side of home, accepting targets, and `targets` no longer changing them midweek.
+  Check: opening home when a week is due saves nothing until A is pressed. Logging a weigh-in midweek offers nothing. Changing the rate, phase, a day type or a break does, and so does a planned break starting or ending midweek. Running `targets` twice in a week with a new weigh-in between gives the same numbers. With higher days set, the report shows both amounts. Each reason for a change is shown, and a missing setting is named.
+- [ ] **6d. Choosing widgets.** The list to tick and reorder, 7, 14 and 28 days, and the optional fibre target.
+  Check: turn on body fat and a measurement, move one to the top, restart, and they stay. Every widget can be reached by scrolling at 80x24. Body fat ignores scale readings, and fibre has no mark until a target is set.
+- [ ] **6e. The log.** One row per day, opening a day, removing from it, and jumping around.
+  Check: a day with weight, food, two body fat readings and measurements is one row, and D removes only the one picked. Enter opens both dates on the row's date. Go to a missed day, fill it in, and move back a month.
+- [ ] **6f. Two fixes in the dialogs.** If the new date already has entries, ask before they replace what's been typed. No puts the old date back and keeps the typing. If it has none, the typing moves along without asking, as now. Also, a reading from another scale shows in its own field with that scale's name, next to the current scale's, and editing it keeps its scale.
+  Check: change the date after typing, answer both ways, and try an empty date. Nothing is asked when nothing was typed. Open a day with readings from two scales, change the old one, and the other stays the same.
+- [ ] **6g. Charts.** The full chart for every stat.
+  Check: open a chart from a home widget, change the stat and the time range. Screenshots at both sizes with a break, a gap in the data, full history and none.
+- [ ] **6h. Body.** The measurements table, ratios, sizes and the scale report.
+  Check: hand-worked examples for each ratio and for dress and bra sizes, including measurements between sizes and a missing one. In the scale report, try a scale that never moves, one that follows the estimate, one renamed after a reset, and no DEXA or estimate.
+- [ ] **6i. Plan.** Editing days, day types and breaks.
+  Check: change one date without changing the usual week, add and remove a day type, and add, edit and remove a break. An overlapping break is refused with the reason. `days list` and `breaks list` agree with the screen, and home offers updated targets.
 - [ ] **7. Ready for other people.** README with install, setup and the CSV template.
   Check: install from a clean clone with `uv tool install` and follow the README using made-up data. Search the tracked files and git history for real figures before the repo goes public.
 - [ ] **8. Delete this file.**
