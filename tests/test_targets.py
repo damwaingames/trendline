@@ -582,19 +582,20 @@ def test_a_past_week_asks_before_replacing_the_weeks_it_overlaps(run, cut, data_
 
 
 @pytest.mark.parametrize(
-    ("rate", "last_week", "expected", "reason"),
+    ("rate", "last", "expected", "reason"),
     [
-        pytest.param(0.64, None, 2136, "too fast", id="just over 120%"),
-        pytest.param(0.65, None, 2000, "results", id="just under 120%"),
-        pytest.param(0.5, None, 2150, "too fast", id="held to 150 over what was eaten"),
-        pytest.param(0.5, 2050, 2200, "too fast", id="held to 150 over last week"),
-        pytest.param(0.5, 1800, 2000, "results", id="never less than what was eaten"),
-        pytest.param(0.5, 2500, 2350, "cap", id="never less than the weekly cap gives"),
+        pytest.param(0.64, {}, 2136, "too fast", id="just over 120%"),
+        pytest.param(0.65, {}, 2000, "results", id="just under 120%"),
+        pytest.param(0.5, {}, 2150, "too fast", id="held to 150 over what was eaten"),
+        pytest.param(0.5, {7: 2050}, 2200, "too fast", id="held to 150 over last week"),
+        pytest.param(0.5, {14: 1950}, 2250, "too fast", id="150 for each of two weeks"),
+        pytest.param(0.5, {13: 1950}, 2100, "too fast", id="a day short of two weeks"),
+        pytest.param(0.5, {28: 1950}, 2275, "too fast", id="never more than it needs"),
+        pytest.param(0.5, {7: 1800}, 2000, "results", id="never less than was eaten"),
+        pytest.param(0.5, {7: 2500}, 2350, "cap", id="never less than the weekly cap"),
     ],
 )
-def test_a_cut_that_is_much_too_fast_gets_more_calories(
-    rate, last_week, expected, reason
-):
+def test_a_cut_that_is_much_too_fast_gets_more_calories(rate, last, expected, reason):
     """Losing 0.7 kg a week at 90 kg, on 2000 kcal.
 
     Each 0.1 kg a week is 110 kcal a day. A rate of 0.5% is 0.45 kg a week, so 0.25 kg
@@ -604,9 +605,10 @@ def test_a_cut_that_is_much_too_fast_gets_more_calories(
     today = history[-1].date
     profile = Profile(phase="cutting", rate=rate, calorie_floor=1500)
     eaten = {day.date: 2000.0 for day in history}
-    given = (
-        {today - timedelta(days=7): Target(last_week, "cutting")} if last_week else {}
-    )
+    given = {
+        today - timedelta(days=ago): Target(kcal, "cutting")
+        for ago, kcal in last.items()
+    }
 
     week = plan_week(profile, history, eaten, given, {}, today)
     assert (week.kcal, week.limit) == (expected, reason)

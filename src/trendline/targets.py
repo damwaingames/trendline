@@ -207,12 +207,13 @@ def recent_results(
     history: list[Estimate],
     eaten: dict[dt.date, float],
     today: dt.date,
-    last: int | None,
+    highest: int | None,
 ) -> tuple[int, Limit]:
     """The least to eat after a cut that all but met its rate, and why.
 
     That's what was eaten over the last 4 weeks, or more if the loss was clearly too
-    fast. `last` is the target before this one, if it was for the same phase.
+    fast. `highest` is the most that the weekly cap allows, if there's a target for the
+    same phase before this one.
     """
     none = 0, None
     if profile.phase != "cutting" or len(history) < 29:
@@ -227,7 +228,7 @@ def recent_results(
     averaged = round(fmean(logged))
     if weekly < TOO_FAST * target:
         enough = round(fmean(logged) + (target - weekly) * KCAL_PER_KG / 7)
-        raised = min(enough, (last or averaged) + MOST_CHANGE)
+        raised = min(enough, highest or averaged + MOST_CHANGE)
         if raised > averaged:
             return raised, "too fast"
     return averaged, "results"
@@ -260,14 +261,15 @@ def plan_week(
 
     now = history[-1]
     wanted = capped = round(now.tdee + pace(profile, now) * KCAL_PER_KG / 7)
-    last = None
+    highest = None
     before = max((week for week in given if week < start), default=None)
     if before and same_phase(before):
         most = MOST_CHANGE * max(1, (start - before).days // 7)
         last = given[before].kcal
-        capped = min(max(wanted, last - most), last + most)
+        highest = last + most
+        capped = min(max(wanted, last - most), highest)
 
-    working, reason = recent_results(profile, history, eaten, today, last)
+    working, reason = recent_results(profile, history, eaten, today, highest)
     # The floor is for the plainest day, so the average has to sit above it.
     floor = round((profile.calorie_floor or 0) + fmean(extra) - min(extra))
     if max(capped, working) < floor:
