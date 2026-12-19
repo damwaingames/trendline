@@ -115,6 +115,10 @@ uv run pytest -n auto
 
 Set `TRENDLINE_DATA_DIR` to a spare folder when you run your copy, so it doesn't open your real data.
 
+### Version numbers
+
+trendline uses [semantic versioning](https://semver.org). The version is set in `pyproject.toml`. After changing it, run `uv sync` and commit `uv.lock` too.
+
 ## Licence
 
 [AGPL-3.0](LICENSE)

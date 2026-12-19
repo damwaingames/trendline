@@ -1,6 +1,7 @@
 import datetime as dt
 from collections.abc import Generator
 from contextlib import contextmanager
+from importlib.metadata import version
 from pathlib import Path
 from typing import Annotated
 
@@ -92,10 +93,25 @@ Date = Annotated[
 ]
 
 
+def show_version(asked: bool) -> None:
+    if asked:
+        typer.echo(f"trendline {version('trendline')}")
+        raise typer.Exit
+
+
 @app.callback(invoke_without_command=True)
 def main(
     ctx: typer.Context,
     data_dir: DataDir = DATA_DIR,
+    _version: Annotated[
+        bool,
+        typer.Option(
+            "--version",
+            callback=show_version,
+            is_eager=True,
+            help="Show the version and exit.",
+        ),
+    ] = False,
 ) -> None:
     """Trend weight, TDEE and weekly targets worked out from your own data.
 
