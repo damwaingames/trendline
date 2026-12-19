@@ -395,26 +395,31 @@ def import_file(
                 "Nothing was saved."
             )
 
-        added, changed = [], []
+        added, updated, replacements = [], {}, {}
         for entry in entries:
             old = store.find(entry)
             if old is None:
                 added.append(entry)
-            elif entry.onto(old) != old:
-                changed.append(entry.onto(old))
-        if changed:
-            days = sorted({str(entry.date) for entry in changed})
+                continue
+            filled, replaced = old.onto(entry), entry.onto(old)
+            if filled != old:
+                updated[entry.key] = filled
+            if replaced != filled:
+                replacements[entry.key] = replaced
+        if replacements:
+            days = sorted({str(entry.date) for entry in replacements.values()})
             typer.echo(
-                f"{len(changed)} saved entries would change, on {', '.join(days[:5])}"
+                f"{len(replacements)} saved entries differ from the file, "
+                f"on {', '.join(days[:5])}"
                 + (f" and {len(days) - 5} more days" if len(days) > 5 else "")
             )
             question = "Replace them with the file's, or keep yours?"
-            if choose(question, ("replace", "keep")) == "keep":
-                changed = []
-        store.save(*added, *changed)
+            if choose(question, ("replace", "keep")) == "replace":
+                updated |= replacements
+        store.save(*added, *updated.values())
         typer.echo(
-            f"Added {len(added)}, changed {len(changed)}, "
-            f"left {len(entries) - len(added) - len(changed)} as they were."
+            f"Added {len(added)}, updated {len(updated)}, "
+            f"left {len(entries) - len(added) - len(updated)} as they were."
         )
 
 

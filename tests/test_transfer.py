@@ -73,6 +73,25 @@ def test_importing_a_newer_export_only_asks_about_what_changed(run, data_dir, tm
     assert calories(data_dir) == [2000, 2100]
 
 
+def test_import_fills_blanks_without_asking(run, data_dir, tmp_path):
+    run("log", "food", "2400", "--date", "2026-01-01")
+    path = macrofactor(tmp_path / "a.xlsx", [], [[day(1), 2400.0, 70, 250, 180]])
+    result = run("import", path)
+
+    assert result.exit_code == 0, result.output
+    (food,) = everything(data_dir)
+    assert (food.kcal, food.protein_g, food.fibre_g) == (2400, 180, 30)
+
+
+def test_keeping_a_correction_still_fills_the_blanks_beside_it(run, data_dir, tmp_path):
+    run("log", "food", "2500", "--date", "2026-01-01")
+    path = macrofactor(tmp_path / "a.xlsx", [], [[day(1), 2400.0, 70, 250, 180]])
+    run("import", path, answers="keep\n")
+
+    (food,) = everything(data_dir)
+    assert (food.kcal, food.protein_g, food.fibre_g) == (2500, 180, 30)
+
+
 def test_sheets_that_disagree_about_a_day_are_rejected(run, data_dir, tmp_path):
     path = workbook(
         tmp_path / "both.xlsx",
