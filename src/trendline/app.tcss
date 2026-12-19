@@ -94,7 +94,9 @@ DataTable {
 
 #report {
     width: 25;
-    padding: 1;
+    padding: 0 0 0 1;
+    overflow-y: auto;
+    scrollbar-size-vertical: 1;
 }
 
 /* One column is kept for the scrollbar, so widgets stay the same width without it. */

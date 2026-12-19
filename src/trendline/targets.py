@@ -1,13 +1,15 @@
 """A week's calories and macros, from the trend, the phase and the goal."""
 
 import datetime as dt
+from dataclasses import dataclass
 from itertools import groupby, pairwise
 from typing import Literal, NamedTuple
 lazy from statistics import fmean
 
 from trendline.entries import BodyFat
+from trendline.estimate import Estimate
 from trendline.profile import WEEKDAYS, Phase, Profile
-lazy from trendline.model import KCAL_PER_KG, Estimate
+lazy from trendline.model import KCAL_PER_KG
 
 # Kcal a day, from one week to the next.
 MOST_CHANGE = 150
@@ -131,30 +133,49 @@ class Break(NamedTuple):
     last: dt.date
 
 
-class Target(NamedTuple):
-    """The average calories a day given for a week, and the phase it was for."""
-
-    kcal: int
-    phase: Phase | None
-
-
 class Day(NamedTuple):
     date: dt.date
     type: str
+    extra: float
     kcal: int
 
 
-class Week(NamedTuple):
+@dataclass(frozen=True)
+class Week:
+    """A week's calories, and what they were worked out from."""
+
     start: dt.date
+    # The day these were given: after the start, if they replaced others that week.
+    since: dt.date
     kcal: int
     limit: Literal["cap", "results", "floor"] | None
     # What the calories would be without that limit, but with the others.
     without: int
+    # Any before `since` keep the calories they had.
     days: list[Day]
+    phase: Phase | None
+    rate: float | None
+    floor: float | None
+    now: Estimate
+
+    @property
+    def ahead(self) -> list[Day]:
+        return [day for day in self.days if day.date >= self.since]
 
     @property
     def varies(self) -> bool:
-        return len({day.kcal for day in self.days}) > 1
+        return any(day.kcal != self.kcal for day in self.ahead)
+
+
+class Target(NamedTuple):
+    """The average calories a day given for a week, and the phase it was for.
+
+    Those given by older versions have no plan.
+    """
+
+    kcal: int
+    phase: Phase | None
+    plan: Week | None = None
 
 
 def working_calories(
@@ -218,7 +239,26 @@ def plan_week(
     else:
         kcal, limit, without = wanted, None, wanted
 
-    return Week(start, kcal, limit, without, split(profile, start, kcal, changed))
+    days = split(profile, start, kcal, changed)
+    if start in given:
+        gone = (today - start).days
+        days[:gone] = days_given(start, given[start], profile, changed)[:gone]
+    return Week(
+        start,
+        today,
+        kcal,
+        limit,
+        without,
+        days,
+        profile.phase,
+        rate_used(profile),
+        profile.calorie_floor,
+        now,
+    )
+
+
+def rate_used(profile: Profile) -> float | None:
+    return None if profile.phase == "maintenance" else profile.rate
 
 
 def week_extras(
@@ -240,7 +280,15 @@ def split(
     """A week's calories shared out so that they still average `kcal` a day."""
     extras = week_extras(profile, start, changed)
     plain = kcal - fmean(extra for _, _, extra in extras)
-    return [Day(day, name, round(plain + extra)) for day, name, extra in extras]
+    return [Day(day, name, extra, round(plain + extra)) for day, name, extra in extras]
+
+
+def days_given(
+    start: dt.date, target: Target, profile: Profile, changed: dict[dt.date, str]
+) -> list[Day]:
+    if target.plan:
+        return target.plan.days
+    return split(profile, start, target.kcal, changed)
 
 
 def week_of(day: dt.date, given: dict[dt.date, Target]) -> dt.date | None:
@@ -257,9 +305,11 @@ def calories_on(
     week = week_of(day, given)
     if week is None:
         return None
-    start = day - dt.timedelta(days=(day - week).days % 7)
-    days = split(profile, start, given[week].kcal, changed)
-    return days[(day - start).days].kcal
+    if (day - week).days < 7:
+        return days_given(week, given[week], profile, changed)[(day - week).days].kcal
+    ahead = (day - week).days % 7
+    start = day - dt.timedelta(days=ahead)
+    return split(profile, start, given[week].kcal, changed)[ahead].kcal
 
 
 def weeks_cutting(

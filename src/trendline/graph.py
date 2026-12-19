@@ -11,10 +11,17 @@ DATA, MARK = "$primary", "$text-muted"
 BRAILLE = ((0x01, 0x08), (0x02, 0x10), (0x04, 0x20), (0x40, 0x80))
 
 
+def bar_columns(width: int, count: int, number: int) -> range:
+    """Where one day's bar goes. It's an odd width, so that it has a middle column."""
+    each = max(1, width // count)
+    wide = max(1, each - 1 - each % 2)
+    left = (width - each * (count - 1) - wide) // 2 + number * each
+    return range(left, left + wide)
+
+
 def centre(width: int, count: int, number: int) -> int:
-    """The column in the middle of one day's share of the width."""
-    each = width // count
-    return (width - each * count + 1) // 2 + number * each + (each - 1) // 2
+    bar = bar_columns(width, count, number)
+    return bar[len(bar) // 2]
 
 
 def lines(
@@ -74,7 +81,6 @@ def bars(
         # Put the highest target exactly on a line, leaving room above it.
         below = max(1, min(height - 1, int(height * highest / max(most, highest))))
         per = min(per or float("inf"), below * 8 / highest)
-    each = width // len(values)
     cells: dict[tuple[int, int], Cell] = {}
     for n, value in enumerate(values):
         level = round((value or 0) * per)
@@ -86,11 +92,9 @@ def bars(
             marks.add(up)
             over = (value or 0) > end
             level = max(level, up + 2) if over else min(level, up)
-        middle = centre(width, len(values), n)
-        left = middle - (each - 1) // 2
-        bar = range(left, left + max(1, each - 1))
+        bar = bar_columns(width, len(values), n)
         for up in marks:
-            for column in (*bar, bar.stop):
+            for column in range(bar.start, bar.start + max(2, width // len(values))):
                 cells[up // 8, column] = "─" if up % 8 else "▁", MARK
         for up in range(height):
             full = min(8, level - 8 * up)

@@ -1,12 +1,15 @@
 import datetime as dt
 import sqlite3
 from collections.abc import Iterable
+from functools import cache
 from pathlib import Path
 from typing import Self
 
+from pydantic import TypeAdapter
+
 from trendline.entries import KINDS, Entry, Food, WeighIn
-from trendline.profile import Phase, Profile
-from trendline.targets import Break, Target
+from trendline.profile import Profile
+from trendline.targets import Break, Target, Week
 
 # Append only: a database remembers how many of these it has already run.
 MIGRATIONS = [
@@ -32,11 +35,17 @@ MIGRATIONS = [
     "CREATE TABLE break (first TEXT PRIMARY KEY, last TEXT NOT NULL) STRICT;",
     "ALTER TABLE target ADD COLUMN phase TEXT;",
     "CREATE TABLE changed_day (date TEXT PRIMARY KEY, type TEXT NOT NULL) STRICT;",
+    "ALTER TABLE target ADD COLUMN plan TEXT;",
 ]
 
 
 class NewerData(Exception):
     pass
+
+
+@cache
+def _plans() -> TypeAdapter[Week]:
+    return TypeAdapter(Week)
 
 
 def _same(entry: Entry) -> str:
@@ -110,15 +119,21 @@ class Store:
         """What was given for each week, by the week's first day."""
         rows = self._db.execute("SELECT * FROM target ORDER BY week")
         return {
-            dt.date.fromisoformat(row["week"]): Target(row["kcal"], row["phase"])
+            dt.date.fromisoformat(row["week"]): Target(
+                row["kcal"],
+                row["phase"],
+                _plans().validate_json(row["plan"]) if row["plan"] else None,
+            )
             for row in rows
         }
 
-    def save_target(self, week: dt.date, kcal: int, phase: Phase | None) -> None:
+    def save_target(self, week: Week) -> None:
+        plan = _plans().dump_json(week).decode()
         with self._db:
             self._db.execute(
-                "INSERT OR REPLACE INTO target (week, kcal, phase) VALUES (?, ?, ?)",
-                [week.isoformat(), kcal, phase],
+                "INSERT OR REPLACE INTO target (week, kcal, phase, plan) "
+                "VALUES (?, ?, ?, ?)",
+                [week.start.isoformat(), week.kcal, week.phase, plan],
             )
 
     def breaks(self) -> list[Break]:

@@ -7,31 +7,15 @@ from functools import partial
 from statistics import fmean
 
 from trendline.describe import NUTRIENTS, ends, label
-from trendline.entries import BodyFat, Food
+from trendline.entries import Food
+from trendline.estimate import Estimate
 from trendline.graph import Cell, bars, lines
-from trendline.model import Estimate, estimates, formula_tdee
 from trendline.profile import KG_PER, Profile
 from trendline.store import Store
-from trendline.targets import (
-    calories_on,
-    goals,
-    lean_mass,
-    macro_weight,
-    macros,
-    week_of,
-)
+from trendline.targets import calories_on, macros, week_of
+from trendline.week import ThisWeek, per_kg_of
 
 NO_WEIGHT = "Log a weight to see this."
-
-
-def read_trend(store: Store) -> tuple[list[Estimate], bool]:
-    """Each day's estimate, and whether there's anything to base a TDEE on."""
-    weights, calories = store.weights(), store.calories()
-    if not weights:
-        return [], False
-    guess = formula_tdee(store.profile(), weights[min(weights)])
-    history = estimates(weights, calories, guess)
-    return history, guess is not None or bool(calories)
 
 
 @dataclass(frozen=True)
@@ -114,12 +98,9 @@ def day_targets(
     }
 
 
-def food(store: Store, history: list[Estimate], today: dt.date) -> dict[str, Stat]:
+def food(store: Store, found: ThisWeek, today: dt.date) -> dict[str, Stat]:
     profile, given, changed = store.profile(), store.targets(), store.changed_days()
-    per_kg = None
-    if history:
-        lean = lean_mass(profile, history, store.all(BodyFat))
-        per_kg = macro_weight(lean, goals(profile, lean, history[-1].weight_kg))
+    per_kg = per_kg_of(store, found, found.saved) if found.saved else None
     week = week_of(today, given)
     now = day_targets(profile, given[week].kcal if week else None, per_kg)
 
@@ -151,11 +132,11 @@ def food(store: Store, history: list[Estimate], today: dt.date) -> dict[str, Sta
     return stats
 
 
-def read_stats(store: Store, today: dt.date) -> dict[str, Stat]:
-    history, has_tdee = read_trend(store)
+def read_stats(store: Store, found: ThisWeek, today: dt.date) -> dict[str, Stat]:
+    history = found.history
     unit = store.profile().weight_unit
     return {
         "weight": weight(history, store.weights(), unit, today),
-        "tdee": tdee(history, has_tdee, today),
-        **food(store, history, today),
+        "tdee": tdee(history, found.has_tdee, today),
+        **food(store, found, today),
     }

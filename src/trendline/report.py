@@ -1,0 +1,220 @@
+"""The weekly report on the left of home."""
+
+import datetime as dt
+from operator import itemgetter
+from textwrap import wrap
+
+from trendline.describe import ends
+from trendline.store import Store
+from trendline.targets import (
+    BREAK_DUE,
+    BREAK_OVERDUE,
+    MOST_CHANGE,
+    Break,
+    Target,
+    Week,
+    macros,
+    weeks_cutting,
+)
+from trendline.week import ThisWeek, per_kg_of
+
+Section = list[str]
+
+FOR_A_GUESS = ("height_cm", "age", "activity", "formula")
+LIMITS = {
+    "cap": f"Held to {MOST_CHANGE} a week",
+    "results": "Recent loss is on target",
+    "floor": "This is your floor",
+}
+EASED = {
+    "cap": "The rest of an earlier change",
+    "results": "No longer set by recent loss",
+    "floor": "No longer at your floor",
+}
+
+
+def why(old: Week, new: Week, breaks: list[Break]) -> list[str]:
+    """Each thing that makes a week's targets different from the ones before."""
+
+    def resting(day: dt.date) -> bool:
+        return any(rest.first <= day <= rest.last for rest in breaks)
+
+    found = []
+    if old.phase != new.phase:
+        if resting(new.since):
+            found.append("Your break started")
+        elif resting(old.since):
+            found.append("Your break ended")
+        else:
+            found.append(f"Phase is now {new.phase}")
+    if old.rate and new.rate and old.rate != new.rate:
+        found.append(f"Rate is now {new.rate:g}%")
+    if old.floor != new.floor:
+        floor = f"{new.floor:g}" if new.floor else "off"
+        found.append(f"Floor is now {floor}")
+    extras = {day.date.weekday(): day.extra for day in old.ahead}
+    if any(day.extra != extras.get(day.date.weekday(), day.extra) for day in new.ahead):
+        found.append("Day types changed")
+    tdee = round(new.now.tdee - old.now.tdee)
+    if tdee and old.phase == new.phase and old.kcal != new.kcal:
+        moved = "rose" if tdee > 0 else "fell"
+        found.append(f"TDEE estimate {moved} by {abs(tdee)}")
+    if new.limit:
+        found.append(LIMITS[new.limit])
+    elif old.limit and old.phase == new.phase:
+        found.append(EASED[old.limit])
+    if not found and old.kcal != new.kcal:
+        found.append("From your latest data")
+    return found
+
+
+def needed(found: ThisWeek) -> list[str]:
+    """What to do before there can be new targets."""
+
+    def settings(names: list[str]) -> str:
+        *most, last = (name.removesuffix("_cm").replace("_", " ") for name in names)
+        return f"Set your {f'{", ".join(most)} and {last}' if most else last}."
+
+    if found.missing:
+        return [settings(found.missing), "s to open settings"]
+    if not found.history:
+        return ["Log a weight.", "l to log a day"]
+    if not found.has_tdee:
+        names = [name for name in FOR_A_GUESS if not getattr(found.profile, name)]
+        return [settings(names), "Or log some food.", "s to open settings"]
+    return []
+
+
+def this_weeks_targets(found: ThisWeek, breaks: list[Break]) -> Section:
+    old, new = found.saved, found.offer
+    week = new or old
+    if needs := needed(found):
+        return ["THIS WEEK", *([f"{week.kcal} kcal a day"] if week else []), *needs]
+    if week is None:
+        return []
+    change = f"{old.kcal} → " if old and new and old.kcal != new.kcal else ""
+    lines = [f"{change}{week.kcal} kcal a day"]
+    if found.before:
+        if not new:
+            more = week.kcal - found.before.kcal
+            than = f"{abs(more)} {'more' if more > 0 else 'less'} than before"
+            lines.append(than if more else "Same as before")
+        lines += why(found.before, week, breaks)
+    if new:
+        lines.append("a to accept")
+    return ["THIS WEEK", *lines]
+
+
+def span(ends_: tuple[float, float]) -> str:
+    return ends(round(ends_[0]), round(ends_[1]))
+
+
+def food(store: Store, found: ThisWeek) -> Section:
+    """Macros, and the calories and carbs of each kind of day when they differ."""
+    week = found.offer or found.saved
+    if week is None:
+        return []
+    per_kg = per_kg_of(store, found, week)
+    lines = []
+    if per_kg:
+        grams = macros(found.profile, week.kcal, per_kg)
+        lines = [
+            f"Protein  {span(grams.protein)} g",
+            f"Fat      {grams.fat:.0f} g or more",
+        ]
+        if not week.varies:
+            lines.append(f"Carbs    {span(grams.carbs)} g")
+    else:
+        lines = ["For macros, set a goal weight or log a DEXA or an estimate."]
+    if week.varies:
+        lines.append(f"{'':9} kcal" + ("   carbs" if per_kg else ""))
+        kinds = {day.type: day.kcal for day in week.ahead}
+        for name, kcal in sorted(kinds.items(), key=itemgetter(1), reverse=True):
+            line = f"{name[:9] or 'other':9} {kcal:4}"
+            if per_kg:
+                line += f" {span(macros(found.profile, kcal, per_kg).carbs):>7}"
+            lines.append(line)
+    return lines
+
+
+def rate(found: ThisWeek) -> Section:
+    """The trend over the last 4 weeks, or for as long as there is."""
+    if not found.history:
+        return []
+    then, now = found.history[-29:][0], found.history[-1]
+    days = (now.date - then.date).days
+    if days:
+        change = (now.weight_kg - then.weight_kg) / days * 7 / now.weight_kg
+        size = f"{abs(change) * 100:.2f}"
+        way = "Losing" if change < 0 else "Gaining"
+        actual = "Steady" if size == "0.00" else f"{way} {size}% a week"
+    else:
+        actual = "Weigh in again to see it"
+    lines = ["RATE", actual]
+    if found.profile.phase == "maintenance":
+        lines.append("Target steady")
+    elif target := found.profile.rate:
+        lines.append(f"Target {target:g}%")
+    return lines
+
+
+def rests(
+    found: ThisWeek,
+    breaks: list[Break],
+    given: dict[dt.date, Target],
+    today: dt.date,
+) -> Section:
+    coming = found.rest
+    if coming and coming.first <= today:
+        return ["BREAK", f"On one until {coming.last.day} {coming.last:%b}"]
+    over = [rest.last for rest in breaks if rest.last < today]
+    lines = []
+    if over:
+        weeks = (today - max(over)).days // 7
+        lines.append(f"{weeks} week{'' if weeks == 1 else 's'} since the last")
+    if coming:
+        month = f" {coming.first:%b}" if coming.first.month != coming.last.month else ""
+        lines.append(
+            f"Next {coming.first.day}{month} to {coming.last.day} {coming.last:%b}"
+        )
+    elif found.history and found.profile.phase == "cutting":
+        weeks = weeks_cutting(found.history, breaks, given, today)
+        if weeks >= BREAK_DUE:
+            how = "overdue" if weeks >= BREAK_OVERDUE else "due"
+            lines.append(f"One is {how}, after {weeks} weeks of cutting")
+    return ["BREAK", *(lines or ["None so far"])]
+
+
+def missing_days(store: Store, today: dt.date) -> Section:
+    """Days with nothing logged out of the last 7, not counting today."""
+    logged = {"food": store.calories(), "weight": store.weights()}
+    began = min((day for days in logged.values() for day in days), default=today)
+    week = [today - dt.timedelta(days=ago) for ago in range(1, 8)]
+    counts = {
+        name: sum(day >= began and day not in days for day in week)
+        for name, days in logged.items()
+    }
+    found = ", ".join(f"{name} {count}" for name, count in counts.items() if count)
+    return ["DAYS MISSING IN LAST 7", found.capitalize()] if found else []
+
+
+def read_report(store: Store, found: ThisWeek, today: dt.date) -> list[Section]:
+    breaks = store.breaks()
+    sections = [
+        this_weeks_targets(found, breaks),
+        food(store, found),
+        rate(found),
+        rests(found, breaks, store.targets(), today),
+        missing_days(store, today),
+    ]
+    return [section for section in sections if section]
+
+
+def fit(sections: list[Section], width: int, height: int) -> str:
+    """The report as text, with gaps between the sections if there's room."""
+    wrapped = [
+        [part for line in section for part in wrap(line, width)] for section in sections
+    ]
+    tall = sum(map(len, wrapped)) + len(wrapped) - 1
+    gap = "\n\n" if tall <= height else "\n"
+    return gap.join("\n".join(section) for section in wrapped)

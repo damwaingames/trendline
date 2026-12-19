@@ -2,12 +2,12 @@ import re
 from datetime import date, timedelta
 
 import pytest
-from factories import reading, steady_loss
+from factories import old_target, reading, steady_loss
 
 from trendline.entries import BodyFat, Food, WeighIn
 from trendline.profile import Profile
 from trendline.store import Store
-from trendline.targets import Target, lean_mass
+from trendline.targets import lean_mass
 
 
 def days_ago(days):
@@ -169,8 +169,8 @@ def given(data_dir):
     def given(phase="cutting", **kcal_by_day):
         with Store(data_dir) as store:
             for ago, kcal in kcal_by_day.items():
-                store.save_target(
-                    date.today() - timedelta(days=int(ago[1:])), kcal, phase
+                old_target(
+                    store, date.today() - timedelta(days=int(ago[1:])), kcal, phase
                 )
 
     return given
@@ -182,7 +182,7 @@ def given(data_dir):
         pytest.param({"_7": 2300}, 2150, id="down"),
         pytest.param({"_7": 1600}, 1750, id="up"),
         pytest.param({"_10": 2300, "_3": 2150}, 2150, id="again in the same week"),
-        pytest.param({"_3": 2300}, 1937, id="still setting up in the first week"),
+        pytest.param({"_3": 2300}, 2300, id="first week"),
         pytest.param({"_21": 2300}, 1937, id="three weeks later"),
     ],
 )
@@ -195,7 +195,7 @@ def test_targets_change_by_at_most_150_a_week(
     assert shown(run("targets"), "Calories") == [expected]
     with Store(data_dir) as store:
         *_, latest = store.targets().values()
-    assert latest == Target(expected, "cutting")
+    assert (latest.kcal, latest.phase) == (expected, "cutting")
 
 
 @pytest.mark.parametrize(
@@ -476,3 +476,15 @@ def test_day_type_names_ignore_capitals(run, boxing):
     assert shown(run("targets"), f"{date.today():%a}")[1] > 2300
     assert run("days", "remove", "BoxinG").exit_code == 0
     assert shown(run("targets"), "Carbs") == [308]
+
+
+def test_new_weigh_ins_and_food_leave_the_weeks_targets_alone(run, cut, save):
+    save(
+        *(WeighIn(date=days_ago(n), weight_kg=80 + n / 10) for n in range(1, 30)),
+        *(Food(date=days_ago(n), kcal=2000) for n in range(2, 30)),
+    )
+    before = run("targets")
+    save(WeighIn(date=days_ago(0), weight_kg=75), Food(date=days_ago(1), kcal=4000))
+
+    assert before.exit_code == 0, before.output
+    assert run("targets").output == before.output

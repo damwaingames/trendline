@@ -2,11 +2,13 @@ import re
 from datetime import date, timedelta
 
 import pytest
+from factories import old_target
 
 from trendline.app import WIDGETS
 from trendline.entries import Food, WeighIn
 from trendline.profile import WEEKDAYS, Profile
 from trendline.store import Store
+from trendline.week import this_week
 
 
 def days_ago(days):
@@ -48,10 +50,52 @@ def marked(shown):
     return [up.get(column) for column in range(1, 14, 2)]
 
 
+@pytest.fixture
+def cutting(run):
+    """1937 kcal a day, and 56 kg of fat-free mass: the same person as the targets."""
+    run("profile", "--height", "170cm", "--age", "40", "--activity", "1.5")
+    run("profile", "--formula", "midway", "--calorie-floor", "1500")
+    run("profile", "--phase", "cutting", "--rate", "0.5")
+    run("log", "weight", "80")
+    run("log", "dexa", "30%")
+
+
+def report(pilot):
+    return pilot.app.screen.query_one("#report Label").render().plain
+
+
+def saved_kcal(data_dir):
+    with Store(data_dir) as store:
+        return [target.kcal for target in store.targets().values()]
+
+
+def test_new_targets_wait_until_they_are_accepted(drive, cutting, data_dir):
+    with Store(data_dir) as store:
+        old_target(store, days_ago(7), 2000, "cutting")
+
+    async def steps(pilot):
+        assert "2000 → 1937" in report(pilot)
+        assert saved_kcal(data_dir) == [2000]
+        await pilot.press("a")
+        assert "→" not in report(pilot)
+        assert "1937" in report(pilot)
+        assert saved_kcal(data_dir) == [2000, 1937]
+        assert "1937" in tile(pilot, "kcal")[1]
+
+        with Store(data_dir) as store:
+            store.save(WeighIn(date=days_ago(0), weight_kg=75))
+        await pilot.press("5", "1")
+        assert "a to accept" not in report(pilot)
+        await pilot.press("a")
+
+    drive(steps)
+    assert saved_kcal(data_dir) == [2000, 1937]
+
+
 def test_each_day_is_marked_with_the_target_it_had(drive, settled, data_dir):
     with Store(data_dir) as store:
-        store.save_target(days_ago(10), 2400, "cutting")
-        store.save_target(days_ago(3), 2000, "cutting")
+        old_target(store, days_ago(10), 2400, "cutting")
+        old_target(store, days_ago(3), 2000, "cutting")
         store.save(*(Food(date=days_ago(n), kcal=1500) for n in range(1, 8)))
 
     async def steps(pilot):
@@ -70,7 +114,7 @@ def test_macros_have_the_targets_the_profile_gives(drive, data_dir):
     with Store(data_dir) as store:
         goal = Profile(goal_weight_kg=60, protein=(1.5, 2), fat_floor=0.5)
         store.save_profile(goal)
-        store.save_target(days_ago(6), 2000, "cutting")
+        old_target(store, days_ago(6), 2000, "cutting")
         store.save(WeighIn(date=days_ago(1), weight_kg=80))
         store.save(Food(date=days_ago(1), protein_g=100, fat_g=50, carbs_g=300))
         store.save(Food(date=days_ago(2), protein_g=120, fibre_g=25))
@@ -121,7 +165,7 @@ def test_a_day_with_extra_calories_has_a_higher_target(drive, data_dir):
         store.save_profile(
             Profile(day_types={"boxing": 1400}, usual_week={boxing: "boxing"})
         )
-        store.save_target(days_ago(11), 2000, "cutting")
+        old_target(store, days_ago(11), 2000, "cutting")
         store.save(*(Food(date=days_ago(n), kcal=1500) for n in range(1, 8)))
 
     async def steps(pilot):
@@ -173,5 +217,204 @@ def test_with_little_data_every_widget_keeps_its_place_and_says_something(
             assert len({len(line) for line in shown}) == 1
             assert len(shown) == pilot.app.screen.query_one(f"#{name}").size.height
         assert not re.search(r"\d", tile(pilot, "tdee")[0])
+
+    drive(steps)
+
+
+@pytest.mark.parametrize(
+    ("command", "reason"),
+    [
+        pytest.param(["profile", "--rate", "1"], "Rate", id="rate"),
+        pytest.param(["profile", "--phase", "bulking"], "Phase", id="phase"),
+        pytest.param(["profile", "--calorie-floor", "2000"], "Floor", id="floor"),
+        pytest.param(["days", "set", "boxing", "300", "mon"], "Day", id="day type"),
+        pytest.param(["breaks", "add", days_ago(0)], "break started", id="break"),
+    ],
+)
+def test_a_change_midweek_offers_new_targets_and_says_why(
+    drive, cutting, run, command, reason
+):
+    run("targets")
+    assert run(*command).exit_code == 0
+
+    async def steps(pilot):
+        assert "a to accept" in report(pilot)
+        assert reason in report(pilot)
+        await pilot.press("a")
+        assert "a to accept" not in report(pilot)
+
+    drive(steps)
+
+
+def test_the_report_shows_macros_and_each_kind_of_day(drive, cutting, run):
+    async def steps(pilot):
+        assert re.search(r"Protein +101 g", report(pilot))
+        assert re.search(r"Fat +34 g", report(pilot))
+        assert re.search(r"Carbs +308 g", report(pilot))
+        run("days", "set", "boxing", "300", "mon", "wed", "fri")
+        await pilot.press("5", "1")
+        # 7 x 1937 less 900 leaves 1808 for each day before the extras.
+        assert re.search(r"boxing +2108 +351", report(pilot))
+        assert re.search(r"other +1808 +276", report(pilot))
+
+    drive(steps)
+
+
+def test_the_report_compares_the_actual_rate_with_the_target(drive, cutting, data_dir):
+    # 0.4 kg a week, at about 80 kg.
+    with Store(data_dir) as store:
+        weights = {n: 80 + n * 0.4 / 7 for n in range(1, 60)}
+        store.save(
+            *(WeighIn(date=days_ago(n), weight_kg=kg) for n, kg in weights.items())
+        )
+
+    async def steps(pilot):
+        shown = report(pilot).partition("RATE")[2]
+        ((actual, target),) = re.findall(
+            r"Losing ([\d.]+)% a week\nTarget ([\d.]+)%", shown
+        )
+        assert float(actual) == pytest.approx(0.5, abs=0.05)
+        assert target == "0.5"
+
+    drive(steps)
+
+
+def test_the_report_counts_weeks_since_the_last_break(drive, cutting, run):
+    run("breaks", "add", days_ago(64 + 13))
+    run("breaks", "add", days_ago(-20), "--until", days_ago(-33))
+    first, last = days_ago(-20), days_ago(-33)
+
+    async def steps(pilot):
+        shown = report(pilot).partition("BREAK")[2]
+        assert "9 weeks" in shown
+        assert f"{first.day} " in shown
+        assert f"{last.day} {last:%b}" in shown
+
+    drive(steps)
+
+
+def test_the_report_counts_days_missing_in_the_last_week(drive, cutting, data_dir):
+    with Store(data_dir) as store:
+        store.save(*(Food(date=days_ago(n), kcal=2000) for n in (1, 2, 4, 5, 7, 8)))
+        store.save(*(WeighIn(date=days_ago(n), weight_kg=80) for n in range(2, 10)))
+
+    async def steps(pilot):
+        shown = report(pilot).partition("MISSING")[2].lower()
+        assert "food 2" in shown
+        assert "weight 1" in shown
+
+    drive(steps)
+
+
+def test_the_report_names_a_missing_setting_and_opens_settings(drive, run):
+    run("log", "weight", "80")
+    run("profile", "--phase", "cutting", "--rate", "0.5")
+
+    async def steps(pilot):
+        assert "calorie floor" in report(pilot)
+        assert "rate" not in report(pilot).partition("RATE")[0]
+        await pilot.press("s")
+        assert pilot.app.screen.query_one("#calorie_floor")
+
+    drive(steps)
+
+
+def test_a_planned_break_ending_midweek_offers_new_targets(
+    drive, cutting, run, data_dir
+):
+    run("breaks", "add", days_ago(14))
+    with Store(data_dir) as store:
+        old_target(store, days_ago(3), 2377, "maintenance")
+
+    async def steps(pilot):
+        assert "2377 → 1937" in report(pilot)
+        assert "break ended" in report(pilot)
+
+    drive(steps)
+
+
+def test_a_new_week_says_how_the_tdee_moved_and_when_the_change_is_held_back(
+    drive, cutting, data_dir
+):
+    def live(store, days, kg_a_day):
+        for ago in days:
+            kg = 80 + (days[0] - ago) * kg_a_day
+            store.save(WeighIn(date=days_ago(ago), weight_kg=kg))
+            store.save(Food(date=days_ago(ago), kcal=2000))
+
+    with Store(data_dir) as store:
+        live(store, range(60, 7, -1), 0)
+        accept(store, days_ago(7))
+        live(store, range(7, 0, -1), 0.4)
+
+    async def steps(pilot):
+        for key in ("1", "a"):
+            await pilot.press(key)
+            assert "TDEE estimate fell" in report(pilot)
+            assert "150" in report(pilot)
+
+    drive(steps)
+
+
+def test_a_report_too_long_for_the_window_scrolls_from_the_keyboard(drive, cutting):
+    async def steps(pilot):
+        await pilot.resize_terminal(80, 12)
+        panel = pilot.app.screen.query_one("#report")
+        assert panel.scroll_offset.y == 0
+        await pilot.press("pagedown")
+        assert panel.scroll_offset.y == panel.max_scroll_y > 0
+
+    drive(steps)
+
+
+def accept(store, day):
+    """Take the targets that were on offer on a day."""
+    week = this_week(store, day).offer
+    assert week
+    store.save_target(week)
+
+
+def test_changing_only_the_rate_says_nothing_about_day_types(
+    drive, cutting, run, data_dir
+):
+    with Store(data_dir) as store:
+        accept(store, days_ago(3))
+    run("profile", "--rate", "0.4")
+
+    async def steps(pilot):
+        for key in ("1", "a"):
+            await pilot.press(key)
+            assert "Day types" not in report(pilot)
+
+    drive(steps)
+
+
+def test_days_that_are_left_show_their_own_calories(drive, cutting, run, data_dir):
+    run("days", "set", "boxing", "700", WEEKDAYS[days_ago(2).weekday()])
+    with Store(data_dir) as store:
+        accept(store, days_ago(3))
+    run("profile", "--rate", "0.4")
+
+    async def steps(pilot):
+        # 0.4% of 80 kg is 352 kcal a day under 2377, and boxing took 100 of it.
+        assert "2025" in report(pilot)
+        assert re.search(r"other +1925", report(pilot))
+
+    drive(steps)
+
+
+def test_changing_phase_and_rate_gives_only_those_reasons(
+    drive, cutting, run, data_dir
+):
+    with Store(data_dir) as store:
+        old_target(store, days_ago(10), 2300, "cutting")
+        accept(store, days_ago(3))
+    run("profile", "--phase", "bulking", "--rate", "0.2")
+
+    async def steps(pilot):
+        reasons = report(pilot).partition("kcal a day\n")[2].partition("a to accept")[0]
+        assert "Phase" in reasons
+        assert "Rate" in reasons
+        assert len(reasons.splitlines()) == 2
 
     drive(steps)

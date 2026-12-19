@@ -12,7 +12,7 @@ A terminal app that turns raw weigh-ins and daily food totals into a trend weigh
 - Python 3.15 or newer, Textual for the app, Typer for the commands, installed with `uv` or `pipx`. Bare `trendline` opens the app.
 - Slow modules, such as openpyxl, Textual and the model, are imported with `lazy`, so simple commands start quickly.
 - One SQLite file per person in their user data folder, outside the repo. No accounts or cloud.
-- Store raw entries, plus the calories given for each week, because the weekly cap needs last week's and it can't be recalculated after a setting changes. Calculate trend, TDEE and targets when asked.
+- Store raw entries, plus the calories given for each week and what they were worked out from, because the weekly cap needs last week's, home compares the two, and neither can be recalculated after a setting changes. Calculate trend, TDEE and targets when asked.
 - Public repo, AGPL-3.0, made-up sample data only.
 
 **Profile (all editable)**
@@ -53,7 +53,7 @@ A terminal app that turns raw weigh-ins and daily food totals into a trend weigh
 **Targets**
 - Calculated weekly on request: calories = TDEE adjusted for phase and rate, never below the floor. If the floor wins, say what rate it allows.
 - When cutting, if the last 4 weeks' loss is already at least 90% of the target rate, don't set calories below what was actually averaged over those weeks, and say why. The TDEE estimate can lag, and recent results are better evidence. The 90% stops small wobbles from flipping the calories. This beats the weekly cap, and the floor beats both.
-- Changes capped at 150 kcal a week, except when a break starts or ends, or the phase changes. Within seven days the week's target stays, unless the rate, phase, day types or breaks change, which replaces it. If the phase changed or a break started or ended, that starts a new week. The cap applies to the daily average.
+- Changes capped at 150 kcal a week, except when a break starts or ends, or the phase changes. Within seven days the week's target stays, unless the rate, phase, calorie floor, day types or breaks change, which replaces it. If the phase changed or a break started or ended, that starts a new week. The cap applies to the daily average.
 - Days can differ. The user names day types (such as boxing, lifting, running, rest), gives each one extra calories or none, and sets which weekdays they fall on. A week's plan can be changed without changing the usual pattern.
 - Extra calories go to carbs. Protein and the fat floor stay the same. Other days drop so the weekly total still matches the target rate.
 - The calorie floor applies to every day. If the extras would push other days below it, the weekly total rises, and the app shows the slower rate that gives.
@@ -74,7 +74,7 @@ A terminal app that turns raw weigh-ins and daily food totals into a trend weigh
 - The weekly report stays on the left: calories and macros with the change from last week and why, the calories for each kind of day when days differ, actual and target rate, weeks since the last break and the next one planned, and days missing in the last week. The actual rate comes from the trend over the last 4 weeks, or since the first weigh-in if that's shorter.
 - Widgets are on the right and scroll. The first one is large. The rest are small, three across at 80x24.
 - Default widgets, in order: weight, TDEE, calories, protein, fat, carbs, fibre. Body fat and each measurement can be turned on. E lists every stat to tick and move up or down, saved with the profile.
-- Opening the app never changes targets. When a new week is due, home shows old and new, and A accepts. Changing the rate, phase, day types or breaks midweek offers updated targets the same way, and so does a planned break starting or ending. New weigh-ins and food alone don't.
+- Opening the app never changes targets. When a new week is due, home shows old and new, and A accepts. Changing the rate, phase, calorie floor, day types or breaks midweek offers updated targets the same way, and so does a planned break starting or ending. New weigh-ins and food alone don't.
 - The `targets` command follows the same rule. Midweek it shows the saved targets unchanged. When a new week is due, or one of those changes happens, it works out new ones and saves them without asking.
 - Food is bars from zero, with gaps for missed days. Each day is marked with the target it had at the time. Past macro targets aren't saved, so they're recalculated from that week's calories. A bar over its target shows above the mark. Fibre has an optional target, blank by default.
 - Weight, TDEE, body fat and measurements are lines. They don't start at zero, but always cover at least 2 kg, 300 kcal, 4 points or 4 cm. On weight, the trend is the line and scale readings are dots.
@@ -132,7 +132,7 @@ Rough layout at 80x24, with made-up numbers. Each small widget has a graph like 
   Check: with the test pilot, reach every screen by number key and mouse, go back with Escape, and log a day from each one. Typing digits in a dialog doesn't switch screens.
 - [x] **6b. Home widgets.** The default widgets with their graphs, moving between them, and what each shows with little data. Enter opens an empty chart screen for now.
   Check: tests for the minimum ranges, gaps on missed days, bars starting at zero, a bar over its target, and a target that changed partway through the 7 days. Screenshots at 80x24 and 120x36, with full history and with none.
-- [ ] **6c. The weekly report.** The left side of home, accepting targets, and `targets` no longer changing them midweek.
+- [x] **6c. The weekly report.** The left side of home, accepting targets, and `targets` no longer changing them midweek.
   Check: opening home when a week is due saves nothing until A is pressed. Logging a weigh-in midweek offers nothing. Changing the rate, phase, a day type or a break does, and so does a planned break starting or ending midweek. Running `targets` twice in a week with a new weigh-in between gives the same numbers. With higher days set, the report shows both amounts. Each reason for a change is shown, and a missing setting is named.
 - [ ] **6d. Choosing widgets.** The list to tick and reorder, 7, 14 and 28 days, and the optional fibre target.
   Check: turn on body fat and a measurement, move one to the top, restart, and they stay. Every widget can be reached by scrolling at 80x24. Body fat ignores scale readings, and fibre has no mark until a target is set.

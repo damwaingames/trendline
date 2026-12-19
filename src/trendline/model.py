@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import NamedTuple
 
+from trendline.estimate import Estimate
 from trendline.profile import Profile
 
 KCAL_PER_KG = 7700
@@ -32,22 +33,6 @@ class Settings:
 class Miss(NamedTuple):
     kg: float
     variance: float
-
-
-class Estimate(NamedTuple):
-    date: dt.date
-    # The trend: the model's weight and its water, with the water smoothed.
-    weight_kg: float
-    tdee: float
-    tdee_sd: float
-
-    @property
-    def tdee_range(self) -> tuple[float, float]:
-        return max(0, self.tdee - 2 * self.tdee_sd), self.tdee + 2 * self.tdee_sd
-
-    @property
-    def mostly_guess(self) -> bool:
-        return self.tdee_sd > 250
 
 
 def formula_tdee(profile: Profile, weight_kg: float) -> float | None:

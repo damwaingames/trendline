@@ -5,7 +5,7 @@ from pathlib import Path
 from openpyxl import Workbook
 
 from trendline.entries import BodyFat
-from trendline.model import Estimate
+from trendline.estimate import Estimate
 
 
 def workbook(path: Path, sheets: dict[str, list[list]]) -> Path:
@@ -91,3 +91,12 @@ def steady_loss():
 def reading(days, method, low, high):
     on = JAN + timedelta(days=days)
     return BodyFat(date=on, method=method, low=low, high=high)
+
+
+def old_target(store, week, kcal, phase):
+    """A target as older versions saved it, without what it was worked out from."""
+    with store._db:
+        store._db.execute(
+            "INSERT INTO target (week, kcal, phase) VALUES (?, ?, ?)",
+            [str(week), kcal, phase],
+        )

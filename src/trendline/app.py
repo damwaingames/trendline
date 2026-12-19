@@ -43,8 +43,11 @@ from trendline.profile import (
     WeightUnit,
     in_units,
 )
+from trendline.report import Section, fit, read_report
 from trendline.stats import Stat, read_stats
 from trendline.store import Store
+from trendline.targets import Week
+from trendline.week import this_week
 
 DAY = dt.timedelta(days=1)
 MUTED = "$text-muted"
@@ -483,11 +486,19 @@ class Home(Page):
     ACROSS = 3
     BINDINGS: ClassVar[list[BindingType]] = [
         ("enter", "app.switch_mode('charts')", "Chart"),
+        ("a", "accept", "Accept"),
+        Binding("pageup", "scroll_report(-1)", show=False),
+        Binding("pagedown", "scroll_report(1)", show=False),
         Binding("left", "move(-1)", show=False),
         Binding("right", "move(1)", show=False),
         Binding("up", f"move({-ACROSS})", show=False),
         Binding("down", f"move({ACROSS})", show=False),
     ]
+
+    def __init__(self, name: str, store: Store) -> None:
+        super().__init__(name, store)
+        self.offer: Week | None = None
+        self.sections: list[Section] = []
 
     def action_move(self, by: int) -> None:
         tiles = [*self.query(Tile)]
@@ -498,18 +509,44 @@ class Home(Page):
 
     def contents(self) -> ComposeResult:
         with Horizontal():
-            yield Label("Nothing here yet.", id="report")
+            with Container(id="report"):
+                yield Label(markup=False)
             with Container(id="tiles"), Grid():
                 for name in WIDGETS:
                     yield Tile(id=name)
 
     def on_screen_resume(self) -> None:
-        for name, stat in read_stats(self.store, dt.date.today()).items():
-            self.query_one(f"#{name}", Tile).stat = stat
+        self.reload()
+
+    def reload(self) -> None:
         today = dt.date.today()
+        found = this_week(self.store, today)
+        self.offer, self.sections = found.offer, read_report(self.store, found, today)
+        for name, stat in read_stats(self.store, found, today).items():
+            self.query_one(f"#{name}", Tile).stat = stat
         self.query_one("#hint", Label).update(
             f"{today:%a} {today.day} {today:%b} · last 7 days"
         )
+        self.on_resize()
+        self.refresh_bindings()
+
+    def on_resize(self) -> None:
+        space = self.query_one("#report").size
+        text = fit(self.sections, max(1, space.width), space.height)
+        self.query_one("#report Label", Label).update(text)
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool:
+        return action != "accept" or self.offer is not None
+
+    def action_scroll_report(self, pages: int) -> None:
+        panel = self.query_one("#report")
+        panel.scroll_relative(y=pages * panel.size.height, animate=False)
+
+    def action_accept(self) -> None:
+        if self.offer:
+            week = self.offer
+            self.store.save_target(week)
+            self.reload()
 
 
 class Log(Page):

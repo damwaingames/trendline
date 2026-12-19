@@ -21,6 +21,7 @@ from trendline.entries import (
     number_range,
     percent_range,
 )
+from trendline.estimate import Estimate
 from trendline.files import FileProblem, Unsourced
 from trendline.profile import (
     CM_PER,
@@ -41,17 +42,13 @@ from trendline.targets import (
     MOST_CHANGE,
     Break,
     Week,
-    goals,
-    lean_mass,
     macro_weight,
     macros,
-    missing_settings,
-    plan_week,
     weeks_cutting,
 )
 lazy from trendline.app import TrendlineApp
-lazy from trendline.model import KCAL_PER_KG, Estimate
-lazy from trendline.stats import read_trend
+lazy from trendline.model import KCAL_PER_KG
+lazy from trendline.week import read_trend, this_week, weight_basis
 
 app = typer.Typer()
 log = typer.Typer(no_args_is_help=True, help="Log a day's numbers.")
@@ -454,20 +451,18 @@ def ask_sources(readings: list[Unsourced], scale: str) -> list[BodyFat]:
     return sourced
 
 
-def need_trend(store: Store) -> tuple[list[Estimate], bool]:
-    """The trend so far, or stop and ask for a weight."""
-    history, has_tdee = read_trend(store)
+def need_weight(history: list[Estimate]) -> None:
     if not history:
         typer.echo("Log a weight first, with trendline log weight.", err=True)
         raise typer.Exit(1)
-    return history, has_tdee
 
 
 @app.command("trend")
 def show_trend(ctx: typer.Context) -> None:
     """Your trend weight and TDEE, from your own weigh-ins and calories."""
     with input_errors(), Store(ctx.obj) as store:
-        history, has_tdee = need_trend(store)
+        history, has_tdee = read_trend(store)
+        need_weight(history)
         now, unit = history[-1], store.profile().weight_unit
         typer.echo(
             f"Trend weight on {now.date}: {now.weight_kg / KG_PER[unit]:.1f} {unit}"
@@ -684,12 +679,12 @@ def show_macros(profile: Profile, week: Week, per_kg: float) -> None:
     typer.echo(f"Fat: at least {grams.fat:.0f} g")
     if not week.varies:
         typer.echo(f"Carbs: {span(*grams.carbs)} g")
-    if any(0 in macros(profile, day.kcal, per_kg).carbs for day in week.days):
+    if any(0 in macros(profile, day.kcal, per_kg).carbs for day in week.ahead):
         typer.echo("On some days, your protein and fat alone use up the calories.")
 
 
 def show_days(profile: Profile, week: Week, per_kg: float | None) -> None:
-    for day in week.days:
+    for day in week.ahead:
         line = f"{day.date:%a %d %b}: {day.kcal} kcal"
         if per_kg:
             line += f", {span(*macros(profile, day.kcal, per_kg).carbs)} g carbs"
@@ -700,31 +695,28 @@ def show_days(profile: Profile, week: Week, per_kg: float | None) -> None:
 def show_targets(ctx: typer.Context) -> None:
     """This week's calories and macros, for your phase and rate."""
     with input_errors(), Store(ctx.obj) as store:
-        profile, today = store.profile(), dt.date.today()
-        rests, given = store.breaks(), store.targets()
-        coming = next((rest for rest in rests if rest.last >= today), None)
+        today = dt.date.today()
+        found = this_week(store, today)
+        profile, coming = found.profile, found.rest
         resting = coming is not None and coming.first <= today
-        if resting:
-            profile = profile.model_copy(update={"phase": "maintenance"})
-        if missing := missing_settings(profile):
-            options = ", ".join(f"--{name.replace('_', '-')}" for name in missing)
+        if found.missing:
+            options = ", ".join(f"--{name.replace('_', '-')}" for name in found.missing)
             typer.echo(f"Set these first with trendline profile: {options}", err=True)
             raise typer.Exit(1)
-        history, has_tdee = need_trend(store)
-        if not has_tdee:
+        need_weight(found.history)
+        week = found.offer or found.saved
+        if week is None or not found.has_tdee:
             typer.echo(NEEDS_TDEE, err=True)
             raise typer.Exit(1)
-        week = plan_week(
-            profile, history, store.calories(), given, store.changed_days(), today
-        )
-        store.save_target(week.start, week.kcal, profile.phase)
-        lean = lean_mass(profile, history, store.all(BodyFat))
+        if found.offer:
+            store.save_target(week)
+        history, rests, given = found.history, store.breaks(), store.targets()
+        lean, aims = weight_basis(profile, week, history, store.all(BodyFat))
 
-    now, unit = history[-1], profile.weight_unit
+    now, unit = week.now, profile.weight_unit
     kg = KG_PER[unit]
     show_week(week, now, unit)
 
-    aims = goals(profile, lean, now.weight_kg)
     per_kg = macro_weight(lean, aims)
     if per_kg:
         show_macros(profile, week, per_kg)

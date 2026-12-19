@@ -1,4 +1,4 @@
-from trendline.graph import DATA, MARK, bars, lines
+from trendline.graph import DATA, MARK, bars, centre, lines
 
 
 def drawn(rows):
@@ -42,13 +42,30 @@ def marks(rows):
 def test_a_bar_shows_above_its_target_only_when_it_is_over():
     rows = bars([2010, 2000, 1990, None], [(2000,)] * 4, 12, 3)
     tall, up = heights(rows), marks(rows)
+    over, level, under, missed = (centre(12, 4, n) for n in range(4))
     (target,) = set(up.values())
-    assert tall[0] > target
-    assert tall[3] <= target
-    assert tall[6] <= target
-    assert 9 in up
+    assert tall[over] > target
+    assert tall[level] <= target
+    assert tall[under] <= target
+    assert missed in up
 
 
 def test_the_last_bar_shows_the_target_it_is_over():
     rows = bars([1700, 1700], [(2400,), (1600,)], 4, 3)
     assert marks(rows)[3] < heights(rows)[2]
+
+
+def test_every_bar_is_an_odd_width_with_its_label_under_the_middle():
+    for width in range(14, 61):
+        tall = heights(bars([1] * 7, [()] * 7, width, 3))
+        drawn = [column for column, height in enumerate(tall) if height]
+        found = [[drawn[0]]]
+        for column in drawn[1:]:
+            if column == found[-1][-1] + 1:
+                found[-1].append(column)
+            else:
+                found.append([column])
+        assert {len(bar) % 2 for bar in found} == {1}, width
+        assert len({len(bar) for bar in found}) == 1, width
+        middles = [bar[len(bar) // 2] for bar in found]
+        assert middles == [centre(width, 7, n) for n in range(7)], width
