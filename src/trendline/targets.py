@@ -71,11 +71,34 @@ def lean_at(
     return LeanMass(options, reading)
 
 
+def scale_average(
+    profile: Profile, readings: list[BodyFat], day: dt.date
+) -> BodyFat | None:
+    """The current scale's readings over the 7 days up to a date, as one."""
+    spans = [
+        fat.span
+        for fat in readings
+        if fat.method == "scale"
+        and fat.device == profile.scale
+        and 0 <= (day - fat.date).days < 7
+        and fat.span
+    ]
+    if not spans:
+        return None
+    low, high = map(fmean, zip(*spans, strict=True))
+    return BodyFat(date=day, method="scale", device=profile.scale, low=low, high=high)
+
+
 def lean_mass(
-    profile: Profile, history: list[Estimate], readings: list[BodyFat]
+    profile: Profile, history: list[Estimate], readings: list[BodyFat], day: dt.date
 ) -> LeanMass | None:
-    """Start from the latest DEXA or estimate, then follow the weight since."""
+    """Start from the latest DEXA or estimate, then follow the weight since.
+
+    Without one, use the scale's average up to `day`.
+    """
     reading = latest_reading(readings)
+    if reading is None and profile.scale_body_fat:
+        reading = scale_average(profile, readings, day)
     if reading is None:
         return None
     return lean_at(profile, history, reading, history[-1].weight_kg)

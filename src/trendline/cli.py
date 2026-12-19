@@ -8,7 +8,7 @@ import platformdirs
 import typer
 
 from trendline import files
-from trendline.describe import NUTRIENTS, SHORT, describe, label, source
+from trendline.describe import NUTRIENTS, SHORT, describe, label, source, wanted
 from trendline.entries import (
     KINDS,
     BodyFat,
@@ -349,6 +349,10 @@ def edit_profile(
         str | None,
         typer.Option(help=HELP["scale"]),
     ] = None,
+    scale_body_fat: Annotated[
+        bool | None,
+        typer.Option(help=HELP["scale_body_fat"]),
+    ] = None,
     activity: Annotated[
         float | None,
         typer.Option(help=HELP["activity"]),
@@ -390,6 +394,7 @@ def edit_profile(
             "weight_unit": weight_unit,
             "measurement_unit": measurement_unit,
             "scale": scale,
+            "scale_body_fat": scale_body_fat,
             "activity": activity,
             "formula": formula,
             "phase": phase,
@@ -416,6 +421,8 @@ def edit_profile(
         for name, value in store.profile():
             if name in ("day_types", "usual_week", "widgets", "sizes"):
                 continue
+            if isinstance(value, bool):
+                value = "on" if value else "off"
             typer.echo(f"{name}: {'not set' if value in (None, '') else value}")
 
 
@@ -719,7 +726,7 @@ def show_targets(
             store.save_target(week)
         history, rests = found.history, store.breaks()
         given = {day: last for day, last in store.targets().items() if day <= today}
-        lean, aims = weight_basis(profile, week, history, found.readings)
+        lean, aims = weight_basis(found, week)
 
     now, unit = week.now, profile.weight_unit
     kg = KG_PER[unit]
@@ -729,25 +736,26 @@ def show_targets(
     if per_kg:
         show_macros(profile, week, per_kg)
     if lean:
+        read, when = lean.reading, f"on {lean.reading.date}"
+        if read.method == "scale":
+            when = f"averaged over the 7 days to {read.date}"
         typer.echo(
             f"Fat-free mass: {lean.kg / kg:.1f} {unit} "
-            f"({span(lean.low / kg, lean.high / kg, 1)}), "
-            f"from the {source(lean.reading)} on {lean.reading.date}"
+            f"({span(lean.low / kg, lean.high / kg, 1)}), from the {source(read)} {when}"
         )
-        if lean.reading.date < history[0].date:
+        if read.date < history[0].date:
             typer.echo(
                 "That's from before your first weigh-in, so it assumes you weighed the "
                 "same then. If you didn't, log your weight from that date."
             )
     elif aims:
         typer.echo(
-            "Protein and fat are for your goal weight, because there's no DEXA or "
-            "estimate of your body fat yet."
+            "Protein and fat are for your goal weight. To use your fat-free mass "
+            f"instead, log {wanted(profile)}."
         )
     else:
         typer.echo(
-            "For protein, fat and carbs, set a goal weight, or log a DEXA or an "
-            "estimate of your body fat."
+            f"For protein, fat and carbs, set a goal weight, or log {wanted(profile)}."
         )
 
     if week.varies:
@@ -781,10 +789,7 @@ def show_targets(
     if profile.goal_bmi and not profile.height_cm:
         typer.echo("To see your goal BMI as a weight, set your height.")
     if profile.goal_body_fat and not lean:
-        typer.echo(
-            "To see your goal body fat as a weight, log a DEXA or an estimate of "
-            "your body fat."
-        )
+        typer.echo(f"To see your goal body fat as a weight, log {wanted(profile)}.")
 
 
 @app.command("import")

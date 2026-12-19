@@ -37,6 +37,13 @@ def source(fat: BodyFat) -> str:
     return f"{name}, {fat.device}" if fat.device else name
 
 
+def wanted(profile: Profile) -> str:
+    """The body fat to log when there's none to work from."""
+    if profile.scale_body_fat:
+        return "a DEXA, an estimate or a scale reading"
+    return "a DEXA or an estimate"
+
+
 def describe_day(entries: list[Entry], profile: Profile) -> list[str]:
     """A day's weight, food, whether it has measurements, and body fat, kept short."""
     sources = SOURCES | {"eye": "est"}

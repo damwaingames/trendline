@@ -94,12 +94,14 @@ SETTINGS = {
     "fat_floor": "Fat floor",
     "fibre": "Fibre target",
     "scale": "Scale",
+    "scale_body_fat": "Use its body fat",
 }
 CHOICES = {
     "weight_unit": get_args(WeightUnit),
     "measurement_unit": get_args(LengthUnit),
     "formula": get_args(Formula),
     "phase": get_args(Phase),
+    "scale_body_fat": ("on", "off"),
 }
 
 
@@ -113,6 +115,8 @@ def show_setting(profile: Profile, name: str) -> str:
         case "goal_weight_kg", kg:
             unit = profile.weight_unit
             return f"{round(kg / KG_PER[unit], 2):g}{unit}"
+        case _, bool(on):
+            return "on" if on else "off"
         case _, (low, high):
             return ends(low, high)
         case _, float(value):
@@ -154,7 +158,7 @@ class SettingsDialog(Dialog):
                         yield Select(
                             options,
                             value=value or Select.NULL,
-                            allow_blank=not name.endswith("_unit"),
+                            allow_blank=Profile.model_fields[name].default is None,
                             id=name,
                             compact=True,
                         )

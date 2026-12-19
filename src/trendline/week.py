@@ -1,7 +1,7 @@
 """This week's targets: the saved ones, and new ones when they're due."""
 
 import datetime as dt
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from trendline.entries import BodyFat
 from trendline.estimate import Estimate
@@ -53,12 +53,13 @@ def phase_on(store: Store, day: dt.date) -> tuple[Profile, Break | None]:
 
 @dataclass(frozen=True)
 class ThisWeek:
+    day: dt.date
     # With the phase for today, which is maintenance during a break.
     profile: Profile
     history: list[Estimate]
     has_tdee: bool
     missing: list[str]
-    # Body fat, up to the day this is for.
+    # Body fat, up to that day.
     readings: list[BodyFat]
     # The break that's on now, or the next one.
     rest: Break | None
@@ -95,7 +96,7 @@ def this_week(store: Store, today: dt.date) -> ThisWeek:
         before = as_week(week, given[week], profile, history, changed) if week else None
     readings = readings_by(store, today)
     return ThisWeek(
-        profile, history, has_tdee, missing, readings, rest, saved, offer, before
+        today, profile, history, has_tdee, missing, readings, rest, saved, offer, before
     )
 
 
@@ -126,7 +127,7 @@ def past_week(store: Store, start: dt.date) -> ThisWeek:
         offer = plan_week(profile, history, eaten, given, changed, start, start)
     readings = readings_by(store, start)
     return ThisWeek(
-        profile, history, has_tdee, missing, readings, rest, None, offer, None
+        start, profile, history, has_tdee, missing, readings, rest, None, offer, None
     )
 
 
@@ -165,17 +166,33 @@ def outdated(week: Week, profile: Profile, changed: dict[dt.date, str]) -> bool:
     ]
 
 
-def weight_basis(
-    profile: Profile, week: Week, history: list[Estimate], readings: list[BodyFat]
-) -> tuple[LeanMass | None, list[Goal]]:
-    """Fat-free mass and goals, from the trend weight when the week was given."""
-    then = [day for day in history if day.date < week.now.date] + [week.now]
-    lean = lean_mass(profile, then, readings)
-    return lean, goals(profile, lean, week.now.weight_kg)
+def weight_basis(found: ThisWeek, week: Week) -> tuple[LeanMass | None, list[Goal]]:
+    """Fat-free mass and goals, from the trend weight when the week was given.
 
-
-def per_kg_of(found: ThisWeek, week: Week) -> float | None:
-    """The kg that a week's protein and fat are worked out from, if it's known."""
-    return macro_weight(
-        *weight_basis(found.profile, week, found.history, found.readings)
+    The scale's average is from then too, or up to now if it had no readings yet.
+    """
+    then = [day for day in found.history if day.date < week.now.date] + [week.now]
+    lean = lean_mass(found.profile, then, found.readings, week.since) or lean_mass(
+        found.profile, then, found.readings, found.day
     )
+    return lean, goals(found.profile, lean, week.now.weight_kg)
+
+
+def per_kg_by_week(
+    found: ThisWeek, given: dict[dt.date, Target], changed: dict[dt.date, str]
+) -> dict[dt.date, float | None]:
+    """The kg each saved week's protein and fat are worked out from, if it's known.
+
+    Each uses the body fat readings there were by its last day.
+    """
+    if not found.history:
+        return {}
+    starts = sorted(start for start in given if start <= found.day)
+    lasts = [start - dt.timedelta(days=1) for start in starts[1:]] + [found.day]
+    per_kg = {}
+    for start, last in zip(starts, lasts, strict=False):
+        week = as_week(start, given[start], found.profile, found.history, changed)
+        readings = [fat for fat in found.readings if fat.date <= last]
+        then = replace(found, day=last, readings=readings)
+        per_kg[start] = macro_weight(*weight_basis(then, week))
+    return per_kg

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from operator import attrgetter
 from statistics import fmean
 
-from trendline.describe import LENGTHS, NUTRIENTS, date_of, ends, label
+from trendline.describe import LENGTHS, NUTRIENTS, date_of, ends, label, wanted
 from trendline.entries import BodyFat, Food, Measurements
 from trendline.estimate import Estimate
 from trendline.graph import (
@@ -25,7 +25,7 @@ from trendline.graph import (
 from trendline.profile import CM_PER, KG_PER, Profile
 from trendline.store import Store
 from trendline.targets import LeanMass, calories_on, lean_mass, macros, week_of
-from trendline.week import ThisWeek, per_kg_of
+from trendline.week import ThisWeek, per_kg_by_week
 
 NO_WEIGHT = "Log a weight to see this."
 TITLES = {"weight": "Weight", "tdee": "TDEE", "kcal": "Calories"} | {
@@ -146,18 +146,22 @@ def tdee(history: list[Estimate], has_tdee: bool, days: Days) -> Stat:
 def body_fat(
     profile: Profile, history: list[Estimate], readings: list[BodyFat], days: Days
 ) -> Stat:
-    """The app's own estimate, from the DEXAs and estimates there were by each day."""
+    """The app's own estimate, from the readings there were by each day."""
     title = TITLES["body_fat"]
     if not history:
         return Stat(title, needs=NO_WEIGHT)
-    lean = lean_mass(profile, history, readings)
+    lean = lean_mass(profile, history, readings, history[-1].date)
     if not lean:
-        return Stat(title, needs="Log a DEXA or an estimate to see this.")
+        return Stat(title, needs=f"Log {wanted(profile)} to see this.")
+
+    if lean.reading.method != "scale":
+        # Leave out days before the first DEXA or estimate.
+        readings = [reading for reading in readings if reading.method != "scale"]
 
     def on(place: int) -> LeanMass | None:
         day = history[place].date
         known = [reading for reading in readings if reading.date <= day]
-        return lean_mass(profile, history[: place + 1], known)
+        return lean_mass(profile, history[: place + 1], known, day)
 
     def share(kg: float, weight_kg: float) -> float:
         return 100 * (1 - kg / weight_kg)
@@ -165,18 +169,23 @@ def body_fat(
     now = history[-1]
     value = f"{share(lean.kg, now.weight_kg):.1f}%"
     low, high = (share(kg, now.weight_kg) for kg in (lean.high, lean.low))
-    note = f"{low:.0f} to {high:.0f}"
+    span = f"{low:.0f} to {high:.0f}"
+    notes = {
+        "dexa": (f"{span}, from your DEXA", f"{span} DEXA"),
+        "eye": (f"{span}, from your estimate", f"{span} est"),
+        "scale": ("your scale's 7-day average", "scale, 7 days"),
+    }[lean.reading.method]
     if now.date < days[0]:
-        return Stat(title, value, (note,), needs=last_weighed(now))
+        return Stat(title, value, notes, needs=last_weighed(now))
     found = {
         history[place].date: share(then.kg, history[place].weight_kg)
         for place in range(max(0, len(history) - len(days)), len(history))
         if (then := on(place))
     }
     if not found:
-        return Stat(title, value, (note,), needs="Weigh in again for a graph.")
+        return Stat(title, value, notes, needs="Weigh in again for a graph.")
     points = [found.get(day) for day in days]
-    return Stat(title, value, (note,), graph=Lines(days, points, [], 4))
+    return Stat(title, value, notes, graph=Lines(days, points, [], 4))
 
 
 @dataclass(frozen=True)
@@ -293,15 +302,17 @@ def day_targets(
 
 def food(store: Store, found: ThisWeek, today: dt.date, count: int) -> dict[str, Stat]:
     profile, given, changed = store.profile(), store.targets(), store.changed_days()
-    per_kg = per_kg_of(found, found.saved) if found.saved else None
+    per_kg = per_kg_by_week(found, given, changed)
+
+    def targets_on(day: dt.date, kcal: int | None) -> dict[str, tuple[float, ...]]:
+        week = week_of(day, given)
+        return day_targets(profile, kcal, per_kg.get(week) if week else None)
+
     week = week_of(today, given)
-    now = day_targets(profile, given[week].kcal if week else None, per_kg)
+    now = targets_on(today, given[week].kcal if week else None)
 
     days = days_to(today - dt.timedelta(days=1), count)
-    then = [
-        day_targets(profile, calories_on(day, profile, given, changed), per_kg)
-        for day in days
-    ]
+    then = [targets_on(day, calories_on(day, profile, given, changed)) for day in days]
     eaten = {entry.date: entry for entry in store.all(Food)}
     stats = {}
     for name in ("kcal", *NUTRIENTS):

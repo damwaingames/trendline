@@ -2,7 +2,15 @@ import re
 from datetime import date, timedelta
 
 import pytest
-from factories import log_loss, old_target, reading, steady_loss
+from factories import (
+    JAN,
+    accept,
+    log_loss,
+    log_readings,
+    old_target,
+    reading,
+    steady_loss,
+)
 
 from trendline.entries import BodyFat, Food, WeighIn
 from trendline.profile import Profile
@@ -101,7 +109,12 @@ def test_targets_needs_something_to_base_a_tdee_on(run):
     ],
 )
 def test_lean_mass_follows_the_weight_lost_since_a_reading(readings, expected):
-    lean = lean_mass(Profile(), steady_loss(), [reading(*given) for given in readings])
+    lean = lean_mass(
+        Profile(),
+        steady_loss(),
+        [reading(*given) for given in readings],
+        JAN + timedelta(days=100),
+    )
 
     assert lean is not None
     assert (lean.low, lean.kg, lean.high) == pytest.approx(expected)
@@ -491,14 +504,15 @@ def test_new_weigh_ins_and_food_leave_the_weeks_targets_alone(run, cut, save):
 
 
 @pytest.mark.parametrize(
-    ("weighed", "break_days"),
+    ("weighed", "break_days", "method"),
     [
-        pytest.param(0, None, id="cutting"),
-        pytest.param(1, (3, -4), id="on a break, weighed the day before"),
+        pytest.param(0, None, "dexa", id="cutting"),
+        pytest.param(1, (3, -4), "dexa", id="on a break, weighed the day before"),
+        pytest.param(0, None, "scale", id="with only a scale"),
     ],
 )
 def test_a_past_week_matches_running_it_then(
-    run, tmp_path, monkeypatch, weighed, break_days
+    run, tmp_path, monkeypatch, weighed, break_days, method
 ):
     def ask(ago, *options):
         path = tmp_path / str(ago)
@@ -509,7 +523,8 @@ def test_a_past_week_matches_running_it_then(
         with Store(path) as store:
             log_loss(store, end=days_ago(ago), weighed=weighed)
             old_target(store, days_ago(ago + 7), 2600, "cutting")
-            fat = BodyFat(date=days_ago(ago + 20), method="dexa", low=30, high=30)
+            read = days_ago(ago + (20 if method == "dexa" else 3))
+            fat = BodyFat(date=read, method=method, low=30, high=30)
             store.save(fat)
             for n in range(ago):
                 store.save(WeighIn(date=days_ago(n), weight_kg=95))
@@ -520,7 +535,7 @@ def test_a_past_week_matches_running_it_then(
             first, last = (days_ago(ago + n) for n in break_days)
             run("breaks", "add", first, "--until", last)
         result = run("targets", *options)
-        assert result.exit_code == 0, result.output
+        assert "Fat-free mass" in result.output, result.output
         return re.sub(
             r"\d{4}-\d\d-\d\d",
             lambda day: f"{(date.fromisoformat(day[0]) - days_ago(ago)).days:+} days",
@@ -612,3 +627,27 @@ def test_a_cut_that_is_much_too_fast_gets_more_calories(rate, last, expected, re
 
     week = plan_week(profile, history, eaten, given, {}, today)
     assert (week.kcal, week.limit) == (expected, reason)
+
+
+def test_a_scale_sets_the_macros_without_a_dexa_or_estimate(run, start, data_dir):
+    run("profile", "--phase", "maintenance", "--goal-weight", "70", "--scale", "Gym")
+    with Store(data_dir) as store:
+        # 34% on average over the last 7 days, leaving 52.8 of 80 kg.
+        log_readings(store, "Gym", 35, 33, *[34] * 5, 10)
+        log_readings(store, "Old", 20)
+
+    assert shown(run("targets"), "Fat-free mass")[0] == 52.8
+    assert run("profile", "--no-scale-body-fat").exit_code == 0
+    # 1.8 g for each kg of goal weight.
+    assert shown(run("targets"), "Protein") == [126]
+
+
+def test_a_first_scale_reading_counts_for_a_week_already_given(run, data_dir):
+    run("profile", "--height", "170cm", "--age", "40", "--activity", "1.5")
+    run("profile", "--formula", "midway", "--phase", "maintenance", "--scale", "Gym")
+    with Store(data_dir) as store:
+        log_loss(store, end=days_ago(0))
+        accept(store, days_ago(2))
+        log_readings(store, "Gym", 30)
+
+    assert shown(run("targets"), "Protein")

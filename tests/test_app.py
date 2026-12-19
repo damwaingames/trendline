@@ -531,11 +531,24 @@ def test_a_settings_help_text_shows_with_its_field(drive, settled):
     async def steps(pilot):
         await pilot.press("s")
         dialog = pilot.app.screen
-        while pilot.app.focused.id != "scale":
+        while pilot.app.focused.id != "scale_body_fat":
             await pilot.press("tab")
         await pilot.pause()
         panel = dialog.query_one(".dialog").region
-        assert panel.contains_region(dialog.query_one("#scale").region)
+        assert panel.contains_region(dialog.query_one("#scale_body_fat").region)
         assert panel.contains_region(dialog.query(".help").last().region)
 
     drive(steps)
+
+
+def test_scale_body_fat_is_turned_off_in_settings(drive, settled, data_dir):
+    async def steps(pilot):
+        await pilot.press("s")
+        setting = pilot.app.screen.query_one("#scale_body_fat")
+        assert setting.value == "on"
+        setting.value = "off"
+        await pilot.press("ctrl+s")
+
+    drive(steps)
+    with Store(data_dir) as store:
+        assert store.profile().scale_body_fat is False

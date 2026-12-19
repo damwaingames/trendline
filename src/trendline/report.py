@@ -4,7 +4,7 @@ import datetime as dt
 from operator import itemgetter
 from textwrap import wrap
 
-from trendline.describe import ends
+from trendline.describe import SOURCES, ends, wanted
 from trendline.store import Store
 from trendline.targets import (
     BREAK_DUE,
@@ -13,11 +13,12 @@ from trendline.targets import (
     Break,
     Target,
     Week,
+    macro_weight,
     macros,
     week_of,
     weeks_cutting,
 )
-from trendline.week import ThisWeek, per_kg_of
+from trendline.week import ThisWeek, weight_basis
 
 Section = list[str]
 
@@ -117,7 +118,8 @@ def food(found: ThisWeek) -> Section:
     week = found.offer or found.saved
     if week is None:
         return []
-    per_kg = per_kg_of(found, week)
+    lean, aims = weight_basis(found, week)
+    per_kg = macro_weight(lean, aims)
     lines = []
     if per_kg:
         grams = macros(found.profile, week.kcal, per_kg)
@@ -127,8 +129,10 @@ def food(found: ThisWeek) -> Section:
         ]
         if not week.varies:
             lines.append(f"Carbs    {span(grams.carbs)} g")
+        basis = SOURCES[lean.reading.method] if lean else "goal weight"
+        lines.append(f"From your {basis}")
     else:
-        lines = ["For macros, set a goal weight or log a DEXA or an estimate."]
+        lines = [f"For macros, set a goal weight or log {wanted(found.profile)}."]
     if week.varies:
         lines.append(f"{'':9} kcal" + ("   carbs" if per_kg else ""))
         kinds = {day.type: day.kcal for day in week.ahead}

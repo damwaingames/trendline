@@ -3,7 +3,7 @@ from datetime import date, timedelta
 from itertools import pairwise
 
 import pytest
-from factories import accept, log_loss, old_target
+from factories import accept, log_loss, log_readings, old_target
 from textual.widgets import Input
 from textual.widgets._footer import FooterKey
 
@@ -478,7 +478,7 @@ def test_body_fat_is_the_apps_estimate_and_ignores_the_scale(drive, settled, dat
     with Store(data_dir) as store:
         for n in range(10):
             store.save(WeighIn(date=days_ago(n), weight_kg=80))
-            store.save(BodyFat(date=days_ago(n), method="scale", low=45, high=45))
+        log_readings(store, "Bathroom", *[45] * 10)
         store.save(BodyFat(date=days_ago(4), method="eye", low=28, high=32))
 
     async def steps(pilot):
@@ -628,5 +628,76 @@ def test_day_types_with_different_targets_have_their_own_lines(drive, data_dir):
         high, low = up[1], up[0]
         assert high > low
         assert up == [low, high, low, high, low, high, low]
+
+    drive(steps)
+
+
+def test_body_fat_comes_from_the_scale_until_theres_an_estimate(
+    drive, settled, data_dir
+):
+    show(data_dir, "weight", "body_fat")
+    with Store(data_dir) as store:
+        for n in range(10):
+            store.save(WeighIn(date=days_ago(n), weight_kg=80))
+        log_readings(store, "Bathroom", *[42, 38] * 5)
+
+    async def steps(pilot):
+        shown = tile(pilot, "body_fat")
+        # Four 42s and three 38s.
+        assert "40.3%" in shown[0]
+        assert "scale" in shown[1]
+        profile = pilot.app.store.profile()
+        pilot.app.store.save_profile(
+            profile.model_copy(update={"scale_body_fat": False})
+        )
+        await pilot.press("2", "1")
+        assert "%" not in tile(pilot, "body_fat")[0]
+
+    drive(steps)
+
+
+@pytest.mark.parametrize(
+    ("command", "named"),
+    [
+        pytest.param(["log", "weight", "80", "34%"], "your scale", id="scale"),
+        pytest.param(["log", "dexa", "30%"], "your DEXA", id="DEXA"),
+        pytest.param(["log", "estimate", "28-32%"], "your estimate", id="estimate"),
+        pytest.param(["profile", "--goal-weight", "70"], "goal weight", id="goal"),
+    ],
+)
+def test_the_report_says_what_the_macros_come_from(drive, run, command, named):
+    run("profile", "--phase", "maintenance", "--height", "170cm", "--age", "40")
+    run("profile", "--activity", "1.5", "--formula", "midway")
+    run("log", "weight", "80")
+    run(*command, answers="y\n")
+
+    async def steps(pilot):
+        assert named in report(pilot)
+
+    drive(steps)
+
+
+@pytest.mark.parametrize("method", ["scale", "dexa"])
+def test_past_macro_targets_use_the_readings_from_then(drive, run, data_dir, method):
+    run("profile", "--height", "170cm", "--age", "40", "--activity", "1.5")
+    run("profile", "--formula", "midway", "--phase", "maintenance")
+    run("profile", "--scale", "Bathroom")
+    show(data_dir, "weight", "protein_g")
+    with Store(data_dir) as store:
+        log_loss(store, end=days_ago(0))
+        for n in range(1, 8):
+            store.save(Food(date=days_ago(n), kcal=2000, protein_g=100))
+        if method == "scale":
+            log_readings(store, "Bathroom", *[20] * 4, *[60] * 10)
+        else:
+            store.save(BodyFat(date=days_ago(14), method=method, low=60, high=60))
+            store.save(BodyFat(date=days_ago(3), method=method, low=20, high=20))
+        accept(store, days_ago(10))
+        accept(store, days_ago(3))
+
+    async def steps(pilot):
+        # Less fat-free mass then, so a lower target.
+        old, *_, new = marked(tile(pilot, "protein_g"))
+        assert old < new
 
     drive(steps)

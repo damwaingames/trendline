@@ -32,7 +32,21 @@ trendline profile --height 168cm --age 35 --activity 1.4 --formula midway
 trendline profile --phase cutting --rate 0.5 --calorie-floor 1500
 ```
 
-For protein, fat and carb targets, also set a goal weight, or log your body fat from a DEXA scan or your own estimate.
+### Body fat
+
+Protein, fat and carb targets depend on how much of you isn't fat. trendline works that out from the first of these you have:
+
+1. The latest DEXA scan or your own estimate.
+2. The average of your scale's body fat readings over the last 7 days.
+3. Your goal weight.
+
+Home scales vary a lot, and can be a long way out. A DEXA or an estimate takes over from the scale as soon as you log one. To stop using the scale, turn off "Use its body fat" in settings, or run:
+
+```sh
+trendline profile --no-scale-body-fat
+```
+
+Your trend weight and TDEE never use body fat.
 
 ## Log each day
 
