@@ -6,7 +6,7 @@ from calendar import monthrange
 from textual.app import ComposeResult
 from textual.containers import Horizontal
 from textual.screen import Screen
-from textual.widgets import Footer, Label
+from textual.widgets import DataTable, Footer, Label
 
 from trendline.store import Store
 
@@ -19,6 +19,20 @@ def months_away(day: dt.date, months: int) -> dt.date:
     """The same day of another month, or that month's last day if it's shorter."""
     year, month = divmod(day.year * 12 + day.month - 1 + months, 12)
     return dt.date(year, month + 1, min(day.day, monthrange(year, month + 1)[1]))
+
+
+def refill(table: DataTable, columns: list[str], rows: list[tuple]) -> None:
+    """Replace every row, and select the same one again. Each starts with its key."""
+    place, keys = table.cursor_row, [key.value for key in table.rows]
+    names = [name for name, *_ in rows]
+    if keys and keys[place] in names:
+        place = names.index(keys[place])
+    table.clear(columns=True)
+    table.add_columns(*columns)
+    for name, *cells in rows:
+        table.add_row(*cells, key=name)
+    if rows:
+        table.move_cursor(row=min(place, len(rows) - 1))
 
 
 class Page(Screen[None]):
@@ -41,4 +55,4 @@ class Page(Screen[None]):
         yield Footer(show_command_palette=False)
 
     def contents(self) -> ComposeResult:
-        yield Label("Nothing here yet.", classes="empty")
+        raise NotImplementedError

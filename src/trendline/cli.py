@@ -23,11 +23,18 @@ from trendline.entries import (
 )
 from trendline.estimate import Estimate
 from trendline.files import FileProblem, Unsourced
+from trendline.planning import (
+    known_type,
+    remove_type,
+    set_break,
+    set_type,
+    weekday,
+    weekdays_of,
+)
 from trendline.profile import (
     CM_PER,
     HELP,
     KG_PER,
-    WEEKDAYS,
     Formula,
     LengthUnit,
     Phase,
@@ -40,7 +47,6 @@ from trendline.targets import (
     BREAK_DUE,
     BREAK_OVERDUE,
     MOST_CHANGE,
-    Break,
     Target,
     Week,
     macro_weight,
@@ -499,17 +505,9 @@ def add_break(
 
     Adding one with the same start changes when it ends.
     """
-    first = start.date()
-    last = until.date() if until else first + dt.timedelta(days=13)
-    if last < first:
-        raise typer.BadParameter(f"that ends before it starts, on {first}")
+    first, last = start.date(), until.date() if until else None
     with input_errors(), Store(ctx.obj) as store:
-        for other in store.breaks():
-            if other.first != first and other.first <= last and first <= other.last:
-                raise typer.BadParameter(
-                    f"that overlaps the break from {other.first} to {other.last}"
-                )
-        store.save_break(Break(first, last))
+        first, last = set_break(store, first, last, old=first)
     typer.echo(f"Saved: a break from {first} to {last}")
 
 
@@ -539,39 +537,11 @@ def list_day_types(ctx: typer.Context) -> None:
     with input_errors(), Store(ctx.obj) as store:
         profile = store.profile()
         for name, extra in profile.day_types.items():
-            usual = [day for day in WEEKDAYS if profile.usual_week.get(day) == name]
-            typer.echo(f"{name}: {extra:g} extra, {' '.join(usual)}")
+            usual = " ".join(weekdays_of(profile, name))
+            typer.echo(f"{name}: {extra:g} extra, {usual}")
         for day, name in store.changed_days().items():
             if day >= dt.date.today():
                 typer.echo(f"{day}: {name}")
-
-
-def weekday(text: str) -> str:
-    """The short form of Mon, tues or Monday. Anything else is left to be rejected."""
-    typed = text.strip().lower()
-    names = (
-        "monday",
-        "tuesday",
-        "wednesday",
-        "thursday",
-        "friday",
-        "saturday",
-        "sunday",
-    )
-    found = (name[:3] for name in names if len(typed) >= 3 and name.startswith(typed))
-    return next(found, typed)
-
-
-def spelled(profile: Profile, name: str) -> str:
-    """The name as it was first typed, so Boxing and boxing are one type."""
-    if name in profile.day_types:
-        return name
-    same = (known for known in profile.day_types if known.lower() == name.lower())
-    return next(same, name)
-
-
-def without_type(profile: Profile, name: str) -> dict[str, str]:
-    return {day: kind for day, kind in profile.usual_week.items() if kind != name}
 
 
 @days.command("set")
@@ -588,39 +558,16 @@ def set_day_type(
     This replaces what that name had. A weekday it takes leaves its old type.
     """
     with input_errors(), Store(ctx.obj) as store:
-        old = store.profile()
-        name = spelled(old, name)
         taken = [weekday(day) for text in weekdays or [] for day in text.split(",")]
-        changes = {
-            "day_types": old.day_types | {name: extra},
-            "usual_week": without_type(old, name) | dict.fromkeys(taken, name),
-        }
-        store.save_profile(Profile.model_validate(old.model_dump() | changes))
+        name = set_type(store, name, extra, taken)
     typer.echo(f"Saved: {name}, {extra:g} kcal extra, {' '.join(taken)}")
-
-
-def known_type(profile: Profile, name: str) -> str:
-    name = spelled(profile, name)
-    if name not in profile.day_types:
-        known = ", ".join(profile.day_types) or "none yet"
-        raise typer.BadParameter(f"no day type called {name!r}. You have: {known}")
-    return name
 
 
 @days.command("remove")
 def remove_day_type(ctx: typer.Context, name: str) -> None:
     """Remove a day type, from your usual week and from any dates you changed."""
     with input_errors(), Store(ctx.obj) as store:
-        profile = store.profile()
-        name = known_type(profile, name)
-        changes = {
-            "day_types": {k: v for k, v in profile.day_types.items() if k != name},
-            "usual_week": without_type(profile, name),
-        }
-        for day, used in store.changed_days().items():
-            if used == name:
-                store.change_day(day, None)
-        store.save_profile(profile.model_copy(update=changes))
+        name = remove_type(store, name)
     typer.echo(f"Removed: {name}")
 
 

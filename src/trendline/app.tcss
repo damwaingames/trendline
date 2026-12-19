@@ -1,4 +1,4 @@
-Dialog, Remove, Ask {
+Dialog, Pick, Ask {
     align: center middle;
 }
 
@@ -98,6 +98,19 @@ DatePanel .extra Label {
     margin: 0 1 0 0;
 }
 
+.question .field {
+    height: 1;
+    margin: 0;
+}
+
+.question .field Label {
+    width: 20;
+}
+
+.question .help {
+    padding: 0;
+}
+
 .empty {
     padding: 1;
 }
@@ -105,6 +118,14 @@ DatePanel .extra Label {
 DataTable {
     height: 1fr;
     scrollbar-size-vertical: 1;
+}
+
+#week {
+    height: auto;
+}
+
+#types, #breaks {
+    margin: 1 0 0 0;
 }
 
 #widgets, #chart {

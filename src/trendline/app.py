@@ -7,7 +7,6 @@ from functools import partial
 from itertools import pairwise
 from math import ceil
 from textwrap import wrap
-from time import monotonic
 from typing import ClassVar, Literal, get_args
 
 from rich.segment import Segment
@@ -19,7 +18,6 @@ from textual.containers import Container, Grid, Horizontal, Vertical, VerticalSc
 from textual.content import Content
 from textual.message import Message
 from textual.reactive import reactive
-from textual.screen import ModalScreen
 from textual.strip import Strip
 from textual.widget import Widget
 from textual.widgets import (
@@ -42,7 +40,9 @@ from trendline.describe import (
     describe_fully,
     ends,
     label,
+    short_date,
 )
+from trendline.dialogs import Ask, Dialog, Pick
 from trendline.entries import (
     KINDS,
     BodyFat,
@@ -50,13 +50,13 @@ from trendline.entries import (
     Food,
     Measurements,
     WeighIn,
-    explain,
     number,
     number_range,
     percent_range,
 )
 from trendline.graph import Cell
 from trendline.page import DAY, MUTED, PAGES, Page, months_away
+from trendline.plan import Plan
 from trendline.profile import (
     CM_PER,
     HELP,
@@ -73,13 +73,6 @@ from trendline.stats import TITLES, Stat, read_stats
 from trendline.store import Store
 from trendline.targets import Week
 from trendline.week import this_week
-
-
-def short_date(day: dt.date) -> str:
-    """Mon 10 Aug, with the year if it isn't this one."""
-    year = "" if day.year == dt.date.today().year else f" {day.year}"
-    return f"{day:%a} {day.day} {day:%b}{year}"
-
 
 SETTINGS = {
     "weight_unit": "Weight unit",
@@ -139,68 +132,6 @@ def read_setting(name: str, text: str, weight_unit: str, length_unit: str) -> ob
         case "scale":
             return text
     return number(text)
-
-
-class Ask(ModalScreen[bool]):
-    """A yes or no question. No is selected, so Enter on its own changes nothing."""
-
-    BINDINGS: ClassVar[list[BindingType]] = [
-        ("y,Y", "dismiss(True)", "Yes"),
-        ("n,N,escape", "dismiss(False)", "No"),
-    ]
-    AUTO_FOCUS = "#no"
-
-    def __init__(self, question: str) -> None:
-        super().__init__()
-        self.question = question
-
-    def compose(self) -> ComposeResult:
-        with Vertical(classes="question"):
-            yield Label(self.question, markup=False)
-            with Horizontal():
-                yield Button("Yes Y", id="yes")
-                yield Button("No N", id="no")
-
-    def on_mount(self) -> None:
-        self.opened = monotonic()
-
-    def on_button_pressed(self, event: Button.Pressed) -> None:
-        yes = event.button.id == "yes"
-        # The second click of a double click can land on Yes as the question opens.
-        if not yes or monotonic() - self.opened > 0.5:
-            self.dismiss(yes)
-
-
-class Dialog(ModalScreen[bool]):
-    """Fields with buttons under them. It stays open until what's typed can be saved."""
-
-    BINDINGS: ClassVar[list[BindingType]] = [
-        ("ctrl+s", "save", "Save"),
-        ("escape", "cancel", "Cancel"),
-    ]
-
-    def save(self) -> None:
-        raise NotImplementedError
-
-    def saved(self) -> bool:
-        problem = ""
-        try:
-            self.save()
-        except ValueError as error:
-            problem = explain(error)
-        self.query_one("#problem", Label).update(problem)
-        return not problem
-
-    def action_save(self) -> None:
-        if self.saved():
-            self.dismiss(True)
-
-    def action_cancel(self) -> None:
-        self.dismiss(False)
-
-    async def on_button_pressed(self, event: Button.Pressed) -> None:
-        event.stop()
-        await self.run_action(f"screen.{event.button.id}")
 
 
 class SettingsDialog(Dialog):
@@ -601,24 +532,15 @@ class GoTo(Dialog):
         self.action_save()
 
 
-class Remove(ModalScreen[Entry | None]):
+class Remove(Pick[Entry]):
     """A day's entries, to pick the one to remove. It asks before closing with one."""
 
-    BINDINGS: ClassVar[list[BindingType]] = [("escape", "dismiss(None)", "Cancel")]
-
     def __init__(self, day: dt.date, entries: list[Entry], profile: Profile) -> None:
-        super().__init__()
+        super().__init__(
+            f"Remove which from {short_date(day)}?",
+            [describe(entry, profile) for entry in entries],
+        )
         self.day, self.entries, self.profile = day, entries, profile
-
-    def compose(self) -> ComposeResult:
-        with Vertical(classes="question"):
-            yield Label(f"Remove which from {short_date(self.day)}?")
-            yield OptionList(
-                *(Text(describe(entry, self.profile)) for entry in self.entries),
-                compact=True,
-            )
-            with Horizontal():
-                yield Button("Cancel Esc")
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         if self.app.screen is not self:
@@ -632,9 +554,6 @@ class Remove(ModalScreen[Entry | None]):
 
         question = f"Remove {details} from {short_date(self.day)}?"
         self.app.push_screen(Ask(question), answered)
-
-    def on_button_pressed(self) -> None:
-        self.dismiss(None)
 
 
 def fit_heading(title: str, value: str, across: str, width: int) -> str:
@@ -881,7 +800,7 @@ class Log(Page):
         self.app.push_screen(daily_dialog(self.store, self.day, self.day))
 
 
-SCREENS = {"home": Home, "charts": Charts, "body": Body, "log": Log}
+SCREENS = {"home": Home, "charts": Charts, "body": Body, "plan": Plan, "log": Log}
 
 
 class TrendlineApp(App[None]):
@@ -902,7 +821,7 @@ class TrendlineApp(App[None]):
         super().__init__()
         self.store = store
         for name in PAGES:
-            self.add_mode(name, partial(SCREENS.get(name, Page), name, store))
+            self.add_mode(name, partial(SCREENS[name], name, store))
 
     def get_css_variables(self) -> dict[str, str]:
         """Adds an orange for the target line on the background, and one on the bars."""

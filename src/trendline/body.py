@@ -19,10 +19,9 @@ from trendline.charts import open_chart
 from trendline.describe import LENGTHS, SOURCES, date_of, ends
 from trendline.entries import BodyFat, Measurements
 from trendline.estimate import Estimate
-from trendline.page import Page
+from trendline.page import Page, refill
 from trendline.profile import Profile
 from trendline.stats import NO_WEIGHT, TITLES, Measured, read_measured
-from trendline.store import Store
 from trendline.targets import latest_reading, lean_at, weight_on
 from trendline.week import phase_on, read_trend
 
@@ -232,9 +231,8 @@ def cells(measured: Measured, rise: Style, fall: Style) -> tuple[str | Text, ...
 
     def change(place: int) -> Text:
         moved = measured.change_from(place)
-        if not moved:
-            return Text("0")
-        return Text(measured.signed(moved), rise if moved > 0 else fall)
+        style = (rise if moved > 0 else fall) if moved else ""
+        return Text(measured.signed(moved), style)
 
     if not measured.values:
         return "", "", "", measured.needs
@@ -260,11 +258,6 @@ def size_cells(
 class Body(Page):
     BINDINGS: ClassVar[list[BindingType]] = [("z", "sizes", "Sizes")]
     SUB_TITLE = "Enter: chart, Tab: scale report"
-
-    def __init__(self, name: str, store: Store) -> None:
-        super().__init__(name, store)
-        # What each row of the table is, from the top.
-        self.names: list[str] = []
 
     def contents(self) -> ComposeResult:
         yield DataTable(cursor_type="row")
@@ -303,14 +296,7 @@ class Body(Page):
             ]
 
         table = self.query_one(DataTable)
-        chosen = self.names[table.cursor_row] if self.names else ""
-        self.names = [name for name, *_ in rows]
-        table.clear(columns=True)
-        table.add_columns("", "Latest", "Since last", "Since first", "Measured")
-        for name, *shown in rows:
-            table.add_row(*shown, key=name)
-        if chosen in self.names:
-            table.move_cursor(row=self.names.index(chosen))
+        refill(table, ["", "Latest", "Since last", "Since first", "Measured"], rows)
 
     async def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
         name = event.row_key.value

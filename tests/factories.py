@@ -6,6 +6,7 @@ from openpyxl import Workbook
 
 from trendline.entries import BodyFat, Food, Measurements, WeighIn
 from trendline.estimate import Estimate
+from trendline.week import this_week
 
 
 def workbook(path: Path, sheets: dict[str, list[list]]) -> Path:
@@ -124,3 +125,10 @@ def in_inches(**lengths):
         date=date.today(),
         **{f"{name}_cm": inches * 2.54 for name, inches in lengths.items()},
     )
+
+
+def accept(store, day):
+    """Take the targets that were on offer on a day."""
+    week = this_week(store, day).offer
+    assert week
+    store.save_target(week)

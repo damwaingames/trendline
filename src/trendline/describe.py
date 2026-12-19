@@ -16,6 +16,12 @@ def date_of(day: dt.date) -> str:
     return f"{day.day} {day:%b %Y}"
 
 
+def short_date(day: dt.date) -> str:
+    """Mon 10 Aug, with the year if it isn't this one."""
+    year = "" if day.year == dt.date.today().year else f" {day.year}"
+    return f"{day:%a} {day.day} {day:%b}{year}"
+
+
 def ends(low: float, high: float) -> str:
     return f"{low:g}" if low == high else f"{low:g}-{high:g}"
 

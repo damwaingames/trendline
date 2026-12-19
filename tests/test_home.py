@@ -3,7 +3,7 @@ from datetime import date, timedelta
 from itertools import pairwise
 
 import pytest
-from factories import log_loss, old_target
+from factories import accept, log_loss, old_target
 from textual.widgets import Input
 from textual.widgets._footer import FooterKey
 
@@ -11,7 +11,6 @@ from trendline.app import Tile
 from trendline.entries import BodyFat, Food, Measurements, WeighIn
 from trendline.profile import WEEKDAYS, WIDGETS, Profile
 from trendline.store import Store
-from trendline.week import this_week
 
 
 def days_ago(days):
@@ -370,13 +369,6 @@ def test_a_report_too_long_for_the_window_scrolls_from_the_keyboard(drive, cutti
     drive(steps)
 
 
-def accept(store, day):
-    """Take the targets that were on offer on a day."""
-    week = this_week(store, day).offer
-    assert week
-    store.save_target(week)
-
-
 def test_changing_only_the_rate_says_nothing_about_day_types(
     drive, cutting, run, data_dir
 ):
@@ -519,6 +511,7 @@ def test_a_measurement_shows_its_last_seven_values(drive, settled, data_dir):
         assert sum(line.count("•") for line in shown) == 7
         arm = tile(pilot, "left_upper_arm_cm")
         assert "112.5" in arm[0]
+        assert arm[1].split()[-2] == "0"
         assert {len(line) for line in (*shown, *arm)} == {18}
 
     drive(steps)

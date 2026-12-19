@@ -150,10 +150,14 @@ class Store:
         rows = self._db.execute("SELECT first, last FROM break ORDER BY first")
         return [Break(*map(dt.date.fromisoformat, row)) for row in rows]
 
-    def save_break(self, rest: Break) -> None:
+    def save_break(self, rest: Break, old: dt.date | None = None) -> None:
+        """Save a break, in place of the one that starts on `old` if there is one."""
         with self._db:
             self._db.execute(
-                "INSERT OR REPLACE INTO break VALUES (?, ?)",
+                "DELETE FROM break WHERE first = ?", [str(old or rest.first)]
+            )
+            self._db.execute(
+                "INSERT INTO break VALUES (?, ?)",
                 [day.isoformat() for day in rest],
             )
 

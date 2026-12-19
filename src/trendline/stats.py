@@ -199,7 +199,7 @@ class Measured:
         return round(moved, self.places) + 0.0
 
     def signed(self, change: float) -> str:
-        return f"{change:+.{self.places}f}"
+        return f"{change:+.{self.places}f}" if change else "0"
 
 
 def ratio(top: float | None, bottom: float | None) -> float | None:
