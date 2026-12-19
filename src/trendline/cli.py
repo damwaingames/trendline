@@ -26,6 +26,7 @@ from trendline.files import FileProblem, Unsourced
 from trendline.planning import (
     known_type,
     remove_type,
+    rename_scale,
     set_break,
     set_type,
     weekday,
@@ -71,6 +72,8 @@ breaks = typer.Typer(no_args_is_help=True, help="Plan breaks, or enter past ones
 app.add_typer(breaks, name="breaks")
 days = typer.Typer(no_args_is_help=True, help="Give some days extra calories.")
 app.add_typer(days, name="days")
+scales = typer.Typer(no_args_is_help=True, help="Rename a scale.")
+app.add_typer(scales, name="scales")
 
 SUFFIXES = {"%": "body_fat"} | {short: name for name, short in SHORT.items()}
 METHODS = ("scale", "dexa", "eye", "skip")
@@ -529,6 +532,23 @@ def remove_break(
         if not store.remove_break(start.date()):
             raise typer.BadParameter(f"no break starts on {start.date()}")
     typer.echo(f"Removed: the break from {start.date()}")
+
+
+@scales.command("rename")
+def rename(
+    ctx: typer.Context,
+    old: Annotated[
+        str, typer.Argument(help='Its name now, or "" if it doesn\'t have one.')
+    ],
+    new: str,
+) -> None:
+    """Change a scale's name, on its past readings too.
+
+    After a reset, give it a new name in your profile instead, to compare it afresh.
+    """
+    with input_errors(), Store(ctx.obj) as store:
+        new = rename_scale(store, old, new)
+    typer.echo(f"Renamed: {old or 'the unnamed scale'} is now {new}")
 
 
 @days.command("list")

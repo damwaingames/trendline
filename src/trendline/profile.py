@@ -17,7 +17,9 @@ KG_PER = {"kg": 1.0, "lb": 0.45359237}
 CM_PER = {"cm": 1.0, "in": 2.54}
 
 HELP = {
-    "scale": "Your scale and its mode. Change it when either changes.",
+    "scale": "Your scale and its mode. A new name here starts a new section in the "
+    "scale report, so change it after a reset or a change of mode. To rename past "
+    "readings too, press R on Body or use trendline scales rename.",
     "activity": "1.2 for mostly sitting, up to 1.9 for very active. Only for the "
     "starting TDEE.",
     "formula": "Which starting TDEE guess to use. Only matters for the first weeks.",

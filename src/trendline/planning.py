@@ -1,7 +1,8 @@
-"""Changing day types and breaks, for the commands and the app."""
+"""Changing day types, breaks and scale names, for the commands and the app."""
 
 import datetime as dt
 
+from trendline.entries import BodyFat
 from trendline.profile import WEEKDAYS, Profile
 from trendline.store import Store
 from trendline.targets import Break
@@ -88,3 +89,31 @@ def set_break(
             )
     store.save_break(rest, old)
     return rest
+
+
+def scale_names(store: Store) -> list[str]:
+    """Every scale with a reading, and the one in settings if it has a name."""
+    current = store.profile().scale
+    used = {fat.device for fat in store.all(BodyFat) if fat.method == "scale"}
+    return sorted(used | ({current} if current else set()))
+
+
+def rename_scale(store: Store, old: str, new: str) -> str:
+    """This keeps the scale's history together, unlike a new name in settings."""
+    new, names = new.strip(), scale_names(store)
+    if old not in names:
+        same = [name for name in names if name.lower() == old.lower()]
+        if len(same) != 1:
+            known = ", ".join(map(repr, names)) or "none yet"
+            raise ValueError(f"no scale called {old!r}. You have: {known}")
+        (old,) = same
+    if not new:
+        raise ValueError("Give it a name.")
+    for name in names:
+        if name != old and name.lower() == new.lower():
+            raise ValueError(
+                f"Another scale is already called {name}. Sharing a name would mix "
+                "their readings."
+            )
+    store.rename_scale(old, new)
+    return new

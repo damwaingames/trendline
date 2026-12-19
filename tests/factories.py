@@ -132,3 +132,12 @@ def accept(store, day):
     week = this_week(store, day).offer
     assert week
     store.save_target(week)
+
+
+def log_readings(store, device, *percents):
+    """A scale's readings, one a day going back from today."""
+    for n, percent in enumerate(percents):
+        day = date.today() - timedelta(days=n)
+        store.save(
+            BodyFat(date=day, method="scale", device=device, low=percent, high=percent)
+        )

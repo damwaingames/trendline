@@ -5,23 +5,26 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from math import floor
 from statistics import fmean
-from typing import ClassVar, Literal
+from typing import ClassVar, Literal, NamedTuple
 
 from rich.style import Style
 from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import BindingType
 from textual.color import Color
-from textual.containers import VerticalScroll
-from textual.widgets import DataTable, Label
+from textual.containers import Vertical, VerticalScroll
+from textual.widgets import DataTable, Label, OptionList
 
 from trendline.charts import open_chart
 from trendline.describe import LENGTHS, SOURCES, date_of, ends
+from trendline.dialogs import Form, Pick, ending, field
 from trendline.entries import BodyFat, Measurements
 from trendline.estimate import Estimate
 from trendline.page import Page, refill
+from trendline.planning import rename_scale, scale_names
 from trendline.profile import Profile
 from trendline.stats import NO_WEIGHT, TITLES, Measured, read_measured
+from trendline.store import Store
 from trendline.targets import latest_reading, lean_at, weight_on
 from trendline.week import phase_on, read_trend
 
@@ -48,8 +51,8 @@ DRESSES = {
 CUPS = ("AA", "A", "B", "C", "D", "DD", "E", "F", "FF", "G", "GG", "H", "HH", "J")
 
 
-# A reading or a gap that changes by less than this many points hasn't really moved.
-SAME = 0.5
+# A move, or a difference between two, that's smaller than this doesn't count.
+ENOUGH = 0.5
 
 
 def inches(*lengths: float | None) -> list[float] | None:
@@ -80,47 +83,51 @@ def bra_size(taken: Measurements) -> str | None:
     return f"{2 * floor(under / 2 + 0.5)}{CUPS[cup]}"
 
 
+class Moved(NamedTuple):
+    """Body fat % as it's shown, averaged over the first week and the last."""
+
+    start: float
+    now: float
+    change: float
+
+
+def moved(days: list[dt.date], percent: Callable[[dt.date], float]) -> Moved:
+    first, last = min(days), max(days)
+    start, now = (
+        round(fmean(percent(day) for day in week), 1)
+        for week in (
+            [day for day in days if (day - first).days < 7],
+            [day for day in days if (last - day).days < 7],
+        )
+    )
+    return Moved(start, now, round(now - start, 1))
+
+
 @dataclass(frozen=True)
 class Compared:
-    """One scale next to the app's estimate, at each end of its readings."""
+    """One scale next to the app's estimate, from its first reading to its last."""
 
     device: str
     first: dt.date
     last: dt.date
-    # Body fat %, averaged over the first week and the last.
-    scale: tuple[float, float]
-    estimate: tuple[float, float]
+    scale: Moved
+    estimate: Moved
     # How far over each DEXA the nearest reading was, if there was one that week.
     dexas: list[tuple[dt.date, float]]
 
     @property
-    def moves(self) -> tuple[float, float]:
-        """How far the scale and the estimate moved, rounded as they're shown."""
-        scale, estimate = (
-            round(now - then, 1) + 0.0 for then, now in (self.scale, self.estimate)
-        )
-        return scale, estimate
-
-    @property
-    def wrong_way(self) -> bool:
-        scale, estimate = self.moves
-        return scale * estimate < 0 and min(abs(scale), abs(estimate)) >= SAME
-
-    @property
-    def gaps(self) -> tuple[float, float]:
-        """How far over the estimate the scale was, or under it if negative."""
-        (then, now), (was, estimated) = self.scale, self.estimate
-        return then - was, now - estimated
-
-    @property
-    def gap(self) -> Literal["growing", "closing", "steady", "switched"]:
-        then, now = self.gaps
-        grew = abs(now) - abs(then)
-        if abs(now - then) < SAME:
-            return "steady"
-        if abs(grew) < SAME:
-            return "switched"
-        return "growing" if grew > 0 else "closing"
+    def verdict(self) -> Literal["opposite", "same", "barely", "less", "more"]:
+        """How the scale moved, next to the estimate."""
+        scale, estimate = self.scale.change, self.estimate.change
+        apart = round(abs(scale - estimate), 1)
+        small, large = sorted((abs(scale), abs(estimate)))
+        if scale * estimate < 0 and small >= ENOUGH:
+            return "opposite"
+        if apart < ENOUGH or large < ENOUGH:
+            return "same"
+        if abs(scale) < ENOUGH:
+            return "barely"
+        return "less" if abs(scale) < abs(estimate) else "more"
 
 
 def compare_scales(
@@ -149,58 +156,50 @@ def compare_scales(
     }
     found = []
     for device, read in scales.items():
-        first, last = min(read), max(read)
-        weeks = (
-            [day for day in read if (day - first).days < 7],
-            [day for day in read if (last - day).days < 7],
-        )
-        shown = [fmean(read[day] for day in week) for week in weeks]
-        ours = [fmean(estimate(day) for day in week) for week in weeks]
+        days = sorted(read)
+        shown, ours = moved(days, read.__getitem__), moved(days, estimate)
         dexas = []
         for day, percent in scans.items():
             near = min(read, key=lambda then: abs(then - day))
             if abs(near - day).days < 7:
                 dexas.append((day, read[near] - percent))
-        found.append(
-            Compared(
-                device, first, last, (shown[0], shown[1]), (ours[0], ours[1]), dexas
-            )
-        )
+        found.append(Compared(device, days[0], days[-1], shown, ours, dexas))
     return sorted(found, key=lambda one: one.last, reverse=True)
 
 
 def off_by(points: float) -> str:
-    """Rounded first, so that nothing is -0.0 under."""
     rounded = round(points, 1)
-    side = "over" if rounded > 0 else "under"
-    return f"{abs(rounded)} {side}" if rounded else "level"
+    side = "higher" if rounded > 0 else "lower"
+    return f"{abs(rounded)} points {side}" if rounded else "the same"
 
 
+UNNAMED = "Unnamed scale"
 VERDICTS = {
-    "growing": "The gap is growing",
-    "closing": "The gap is closing",
-    "steady": "The gap is about the same",
-    "switched": "The gap has changed sides",
+    "opposite": "The scale and the estimate moved in opposite directions.",
+    "same": "The scale moved about as much as the estimate.",
+    "barely": "The scale barely moved, while the estimate did.",
+    "less": "The scale moved less than the estimate.",
+    "more": "The scale moved more than the estimate.",
 }
 
 
 def scale_lines(one: Compared) -> list[str]:
-    name = one.device or "Unnamed scale"
+    name = one.device or UNNAMED
     lines = [f"{name}, {date_of(one.first)} to {date_of(one.last)}"]
     if (one.last - one.first).days < 14:
-        lines.append("  Needs readings at least two weeks apart.")
+        lines.append("  It's too soon to compare. That takes two weeks of readings.")
     else:
-        moves = (
-            f"{title} {then:.1f} to {now:.1f} ({moved:+.1f})"
-            for title, (then, now), moved in zip(
-                ("Scale", "estimate"), (one.scale, one.estimate), one.moves, strict=True
-            )
-        )
-        before, now = map(off_by, one.gaps)
-        lines.append(f"  {', '.join(moves)}")
-        if one.wrong_way:
-            lines.append("  The scale moved the wrong way.")
-        lines.append(f"  {VERDICTS[one.gap]}: it was {before}, and is now {now}.")
+        lines.append("  Body fat %  Start   Now  Change")
+        for title, (start, now, change) in (
+            ("Scale", one.scale),
+            ("Estimate", one.estimate),
+        ):
+            sign = f"{change:+.1f}" if change else "0"
+            lines.append(f"  {title:<10}  {start:>5.1f} {now:>5.1f}  {sign:>6}")
+        verdict = VERDICTS[one.verdict]
+        if one.verdict == "same":
+            verdict += f" It reads {off_by(one.scale.now - one.estimate.now)} now."
+        lines.append(f"  {verdict}")
     if one.dexas:
         checks = ", ".join(f"{off_by(gap)} on {date_of(day)}" for day, gap in one.dexas)
         lines.append(f"  Against DEXA, the strongest check: {checks}")
@@ -255,8 +254,40 @@ def size_cells(
     return now, *before, date_of(day)
 
 
+class WhichScale(Pick[str]):
+    """Every scale, to pick the one to rename."""
+
+    def __init__(self, names: list[str]) -> None:
+        super().__init__("Rename which scale?", [name or UNNAMED for name in names])
+        self.names = names
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        self.dismiss(self.names[event.option_index])
+
+
+class RenameScale(Form):
+    def __init__(self, store: Store, name: str) -> None:
+        super().__init__()
+        self.store, self.old = store, name
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="question"):
+            yield Label(f"Rename {self.old or UNNAMED}.", markup=False)
+            yield from field("New name", "name", self.old)
+            yield from ending(
+                "This changes its past readings too. After a reset, change the name in "
+                "settings instead, to start a new section."
+            )
+
+    def save(self) -> None:
+        rename_scale(self.store, self.old, self.typed("name"))
+
+
 class Body(Page):
-    BINDINGS: ClassVar[list[BindingType]] = [("z", "sizes", "Sizes")]
+    BINDINGS: ClassVar[list[BindingType]] = [
+        ("z", "sizes", "Sizes"),
+        ("r", "rename", "Rename scale"),
+    ]
     SUB_TITLE = "Enter: chart, Tab: scale report"
 
     def contents(self) -> ComposeResult:
@@ -302,6 +333,21 @@ class Body(Page):
         name = event.row_key.value
         if name in TITLES:
             await open_chart(self.app, name)
+
+    def action_rename(self) -> None:
+        names = scale_names(self.store)
+        if not names:
+            self.notify("There are no scales to rename yet.")
+            return
+
+        def rename(name: str | None) -> None:
+            if name is not None:
+                self.app.push_screen(RenameScale(self.store, name))
+
+        if len(names) == 1:
+            rename(names[0])
+        else:
+            self.app.push_screen(WhichScale(names), rename)
 
     def action_sizes(self) -> None:
         profile = self.store.profile()

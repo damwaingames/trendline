@@ -168,6 +168,17 @@ class Store:
             )
         return gone.rowcount > 0
 
+    def rename_scale(self, old: str, new: str) -> None:
+        """Change a scale's name on its readings, and in settings if it's there."""
+        profile = self.profile()
+        with self._db:
+            self._db.execute(
+                "UPDATE body_fat SET device = ? WHERE method = 'scale' AND device = ?",
+                [new, old],
+            )
+            if profile.scale == old:
+                self.save_profile(profile.model_copy(update={"scale": new}))
+
     def changed_days(self) -> dict[dt.date, str]:
         """Dates whose type isn't the usual one for that weekday."""
         rows = self._db.execute("SELECT date, type FROM changed_day ORDER BY date")

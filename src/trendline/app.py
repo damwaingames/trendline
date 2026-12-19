@@ -16,6 +16,7 @@ from textual.binding import Binding, BindingType
 from textual.color import Color
 from textual.containers import Container, Grid, Horizontal, Vertical, VerticalScroll
 from textual.content import Content
+from textual.events import DescendantFocus
 from textual.message import Message
 from textual.reactive import reactive
 from textual.strip import Strip
@@ -57,6 +58,7 @@ from trendline.entries import (
 from trendline.graph import Cell
 from trendline.page import DAY, MUTED, PAGES, Page, months_away
 from trendline.plan import Plan
+from trendline.planning import scale_names
 from trendline.profile import (
     CM_PER,
     HELP,
@@ -159,11 +161,16 @@ class SettingsDialog(Dialog):
                     else:
                         yield Input(value, id=name, compact=True)
                 if name in HELP:
-                    yield Label(HELP[name], classes="help")
+                    yield Label(HELP[name], id=f"help_{name}", classes="help")
         yield Label(id="problem", markup=False)
         with Horizontal(classes="buttons"):
             yield Button("Save ^S", id="save", variant="primary")
             yield Button("Cancel Esc", id="cancel")
+
+    def on_descendant_focus(self, event: DescendantFocus) -> None:
+        """Scrolling to a field stops before its help, so go on to that as well."""
+        for text in self.query(f"#help_{event.widget.id}"):
+            self.call_after_refresh(text.scroll_visible, animate=False)
 
     def save(self) -> None:
         chosen = {name: self.query_one(f"#{name}", Select).value for name in CHOICES}
@@ -395,7 +402,7 @@ class EntriesDialog(Dialog):
 def daily_dialog(store: Store, weighed: dt.date, eaten: dt.date) -> EntriesDialog:
     profile = store.profile()
     unit = profile.weight_unit
-    scales = {fat.device for fat in store.all(BodyFat) if fat.method == "scale"}
+    others = [name for name in scale_names(store) if name != profile.scale]
     morning = [
         amount(f"Weight ({unit})", "weight_kg", WeighIn, KG_PER[unit]),
         body_fat("Scale fat %", "fat_scale", "scale", profile.scale),
@@ -403,7 +410,7 @@ def daily_dialog(store: Store, weighed: dt.date, eaten: dt.date) -> EntriesDialo
             body_fat(
                 f"{name or 'Unnamed'} fat %", f"fat_{n}", "scale", name, extra=True
             )
-            for n, name in enumerate(sorted(scales - {profile.scale}))
+            for n, name in enumerate(others)
         ),
         body_fat("DEXA fat %", "fat_dexa", "dexa"),
         body_fat("Estimated fat %", "fat_eye", "eye"),

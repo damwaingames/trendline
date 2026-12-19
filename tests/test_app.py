@@ -525,3 +525,17 @@ def test_save_and_next_leaves_a_date_that_is_already_today(drive, settled, data_
 
     with Store(data_dir) as store:
         assert store.calories() == {days_ago(0): 2000}
+
+
+def test_a_settings_help_text_shows_with_its_field(drive, settled):
+    async def steps(pilot):
+        await pilot.press("s")
+        dialog = pilot.app.screen
+        while pilot.app.focused.id != "scale":
+            await pilot.press("tab")
+        await pilot.pause()
+        panel = dialog.query_one(".dialog").region
+        assert panel.contains_region(dialog.query_one("#scale").region)
+        assert panel.contains_region(dialog.query(".help").last().region)
+
+    drive(steps)

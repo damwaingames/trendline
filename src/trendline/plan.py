@@ -7,11 +7,11 @@ from typing import ClassVar
 from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import BindingType
-from textual.containers import Horizontal, Vertical
-from textual.widgets import Button, DataTable, Input, Label, OptionList
+from textual.containers import Vertical
+from textual.widgets import DataTable, Label, OptionList
 
 from trendline.describe import short_date
-from trendline.dialogs import Ask, Dialog, Pick
+from trendline.dialogs import Ask, Form, Pick, ending, field
 from trendline.entries import number
 from trendline.page import DAY, Page, refill
 from trendline.planning import (
@@ -52,16 +52,6 @@ class DayType(Pick[None]):
         self.dismiss(None)
 
 
-class Form(Dialog):
-    """A few fields. Enter saves, like the button does."""
-
-    def typed(self, name: str) -> str:
-        return self.query_one(f"#{name}", Input).value.strip()
-
-    def on_input_submitted(self) -> None:
-        self.action_save()
-
-
 class TypeDialog(Form):
     """A day type's extra calories and weekdays. Without a name, it's a new one."""
 
@@ -94,20 +84,6 @@ class TypeDialog(Form):
         weekdays = self.typed("weekdays").replace(",", " ").split()
         taken = [weekday(day) for day in weekdays]
         set_type(self.store, name, number(self.typed("extra") or "0"), taken)
-
-
-def field(title: str, name: str, value: str = "") -> ComposeResult:
-    with Horizontal(classes="field"):
-        yield Label(title)
-        yield Input(value, id=name, compact=True)
-
-
-def ending(note: str) -> ComposeResult:
-    yield Label(note, classes="help")
-    yield Label(id="problem", markup=False)
-    with Horizontal():
-        yield Button("Save ^S", id="save", variant="primary")
-        yield Button("Cancel Esc", id="cancel")
 
 
 class BreakDialog(Form):

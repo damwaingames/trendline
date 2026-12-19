@@ -106,15 +106,15 @@ def test_sizes_are_off_until_turned_on_then_stay_on(drive, settled, data_dir):
     drive(look)
 
 
-def test_a_scale_that_never_moves_has_a_growing_gap():
+def test_a_scale_that_never_moves_barely_moved():
     readings = [reading(0, "dexa", 40, 40), *(scale_reading(n, 40) for n in range(101))]
     (found,) = compare_scales(
         Profile(lean_loss=(20, 20)), steady_loss(), readings, readings[0]
     )
     # 60 kg of lean mass at 100 kg, then 58 at 90. Each end is an average of 7 days.
-    assert found.scale == pytest.approx((40, 40))
-    assert found.estimate == pytest.approx((39.9, 35.7), abs=0.1)
-    assert found.gap == "growing"
+    assert found.scale == (40, 40, 0)
+    assert found.estimate == pytest.approx((39.9, 35.7, -4.2), abs=0.1)
+    assert found.verdict == "barely"
 
 
 def test_a_scale_renamed_after_a_reset_starts_a_new_section():
@@ -124,9 +124,9 @@ def test_a_scale_renamed_after_a_reset_starts_a_new_section():
     found = compare_scales(
         Profile(lean_loss=(20, 20)), steady_loss(), readings, readings[0]
     )
-    assert [(one.device, one.gap) for one in found] == [
-        ("Gym, reset", "closing"),
-        ("Gym", "steady"),
+    assert [(one.device, one.verdict) for one in found] == [
+        ("Gym, reset", "opposite"),
+        ("Gym", "same"),
     ]
 
 
@@ -161,7 +161,7 @@ def test_the_scale_report_compares_once_there_is_a_dexa(drive, settled, data_dir
     async def compared(pilot):
         await pilot.press("3")
         assert "Gym" in report(pilot)
-        assert "growing" in report(pilot)
+        assert "Estimate" in report(pilot)
 
     drive(without)
     with Store(data_dir) as store:
@@ -226,19 +226,37 @@ def test_changes_follow_a_new_theme(drive, data_dir):
 
 
 @pytest.mark.parametrize(
-    ("last", "wrong"),
+    ("last", "verdict"),
     [
-        pytest.param(36, True, id="up"),
-        pytest.param(35.5, True, id="up by just enough"),
-        pytest.param(35.4, False, id="hardly up"),
-        pytest.param(34, False, id="down as well"),
+        pytest.param(35.5, "opposite", id="up by just enough"),
+        pytest.param(35.4, "barely", id="hardly up"),
+        pytest.param(33, "less", id="down by less"),
+        pytest.param(31, "same", id="down by about as much"),
+        pytest.param(28, "more", id="down by more"),
     ],
 )
-def test_a_scale_that_rises_while_the_estimate_falls_moved_the_wrong_way(last, wrong):
+def test_the_scale_is_compared_with_an_estimate_that_fell_by_4(last, verdict):
     readings = [
         reading(0, "dexa", 40, 40),
         *(scale_reading(n, 35 if n < 50 else last) for n in range(101)),
     ]
     (found,) = compare_scales(Profile(), steady_loss(), readings, readings[0])
-    before_gap, _ = "\n".join(scale_lines(found)).split("gap")
-    assert ("wrong way" in before_gap) == wrong
+    assert found.verdict == verdict
+
+
+def test_the_scale_reports_change_matches_the_figures_beside_it():
+    readings = [
+        reading(0, "dexa", 40, 40),
+        *(scale_reading(n, 35.04 if n < 50 else 31.46) for n in range(101)),
+    ]
+    (found,) = compare_scales(Profile(), steady_loss(), readings, readings[0])
+    for line in scale_lines(found)[2:4]:
+        start, now, change = map(float, line.split()[1:])
+        assert change == pytest.approx(now - start)
+    assert scale_lines(found)[2].split()[1:] == ["35.0", "31.5", "-3.5"]
+
+
+def test_under_two_weeks_is_too_soon_to_compare():
+    readings = [reading(0, "dexa", 40, 40), *(scale_reading(n, 35) for n in range(14))]
+    (found,) = compare_scales(Profile(), steady_loss(), readings, readings[0])
+    assert not any("Estimate" in line for line in scale_lines(found))
