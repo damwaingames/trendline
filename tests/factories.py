@@ -4,7 +4,7 @@ from pathlib import Path
 
 from openpyxl import Workbook
 
-from trendline.entries import BodyFat
+from trendline.entries import BodyFat, Food, WeighIn
 from trendline.estimate import Estimate
 
 
@@ -100,3 +100,13 @@ def old_target(store, week, kcal, phase):
             "INSERT INTO target (week, kcal, phase) VALUES (?, ?, ?)",
             [str(week), kcal, phase],
         )
+
+
+def log_loss(store, *, end, weighed=0):
+    """Someone losing 0.07 kg a day on 2000 kcal, with 35 days up to a date."""
+    for n in range(36):
+        day = end - timedelta(days=n)
+        if n >= weighed:
+            store.save(WeighIn(date=day, weight_kg=80 + 0.07 * n))
+        if n:
+            store.save(Food(date=day, kcal=2000))

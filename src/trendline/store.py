@@ -128,11 +128,15 @@ class Store:
         }
 
     def save_target(self, week: Week) -> None:
+        """Save a week. Any that start during it go, so it lasts all seven days."""
         plan = _plans().dump_json(week).decode()
         with self._db:
             self._db.execute(
-                "INSERT OR REPLACE INTO target (week, kcal, phase, plan) "
-                "VALUES (?, ?, ?, ?)",
+                "DELETE FROM target WHERE week BETWEEN ? AND ?",
+                [str(day) for day in (week.start, week.start + dt.timedelta(days=6))],
+            )
+            self._db.execute(
+                "INSERT INTO target (week, kcal, phase, plan) VALUES (?, ?, ?, ?)",
                 [week.start.isoformat(), week.kcal, week.phase, plan],
             )
 

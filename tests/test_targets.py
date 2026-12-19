@@ -2,7 +2,7 @@ import re
 from datetime import date, timedelta
 
 import pytest
-from factories import old_target, reading, steady_loss
+from factories import log_loss, old_target, reading, steady_loss
 
 from trendline.entries import BodyFat, Food, WeighIn
 from trendline.profile import Profile
@@ -488,3 +488,94 @@ def test_new_weigh_ins_and_food_leave_the_weeks_targets_alone(run, cut, save):
 
     assert before.exit_code == 0, before.output
     assert run("targets").output == before.output
+
+
+@pytest.mark.parametrize(
+    ("weighed", "break_days"),
+    [
+        pytest.param(0, None, id="cutting"),
+        pytest.param(1, (3, -4), id="on a break, weighed the day before"),
+    ],
+)
+def test_a_past_week_matches_running_it_then(
+    run, tmp_path, monkeypatch, weighed, break_days
+):
+    def ask(ago, *options):
+        path = tmp_path / str(ago)
+        monkeypatch.setenv("TRENDLINE_DATA_DIR", str(path))
+        run("profile", "--height", "170cm", "--age", "40", "--activity", "1.5")
+        run("profile", "--formula", "midway", "--calorie-floor", "1500")
+        run("profile", "--phase", "cutting", "--rate", "0.5")
+        with Store(path) as store:
+            log_loss(store, end=days_ago(ago), weighed=weighed)
+            old_target(store, days_ago(ago + 7), 2600, "cutting")
+            fat = BodyFat(date=days_ago(ago + 20), method="dexa", low=30, high=30)
+            store.save(fat)
+            for n in range(ago):
+                store.save(WeighIn(date=days_ago(n), weight_kg=95))
+                store.save(fat.model_copy(update={"date": days_ago(n), "low": 20}))
+            for n in range(1, ago + 1):
+                store.save(Food(date=days_ago(n), kcal=4500))
+        if break_days:
+            first, last = (days_ago(ago + n) for n in break_days)
+            run("breaks", "add", first, "--until", last)
+        result = run("targets", *options)
+        assert result.exit_code == 0, result.output
+        return re.sub(
+            r"\d{4}-\d\d-\d\d",
+            lambda day: f"{(date.fromisoformat(day[0]) - days_ago(ago)).days:+} days",
+            result.output,
+        )
+
+    assert ask(10, "--from", days_ago(10)) == ask(0)
+
+
+def test_a_past_week_names_the_days_it_is_missing(run, cut, data_dir):
+    with Store(data_dir) as store:
+        log_loss(store, end=days_ago(10), weighed=2)
+        (eaten,) = [f for f in store.all(Food) if f.date == days_ago(25)]
+        store.save(removing=[eaten])
+
+    result = run("targets", "--from", days_ago(10))
+
+    assert result.exit_code != 0
+    named = set(re.findall(r"\d{4}-\d\d-\d\d", result.output))
+    assert named == {str(days_ago(n)) for n in (10, 11, 25)}
+    with Store(data_dir) as store:
+        assert not store.targets()
+
+
+def test_a_week_cannot_start_in_the_future(run, cut, data_dir):
+    with Store(data_dir) as store:
+        log_loss(store, end=days_ago(-1), weighed=1)
+
+    assert run("targets", "--from", days_ago(-1)).exit_code != 0
+    with Store(data_dir) as store:
+        assert not store.targets()
+
+
+def test_a_past_week_asks_before_replacing_the_weeks_it_overlaps(run, cut, data_dir):
+    def kcal():
+        with Store(data_dir) as store:
+            return {day: target.kcal for day, target in store.targets().items()}
+
+    ended, before, after = days_ago(8), days_ago(5), days_ago(1)
+    with Store(data_dir) as store:
+        log_loss(store, end=days_ago(0))
+        old_target(store, ended, 2700, "cutting")
+        old_target(store, before, 3000, "cutting")
+        old_target(store, after, 2900, "cutting")
+
+    result = run("targets", "--from", days_ago(3), answers="n\n")
+    assert all(number in result.output for number in ("3000", "2900", "2850"))
+    assert "2700" not in result.output
+    assert kcal() == {ended: 2700, before: 3000, after: 2900}
+
+    # At most 150 below the week before. Its first days keep what they had.
+    result = run("targets", "--from", days_ago(3), answers="y\n")
+    assert result.exit_code == 0, result.output
+    assert kcal() == {ended: 2700, before: 3000, days_ago(3): 2850}
+
+    # The next week isn't due until seven days after that.
+    assert str(days_ago(3)) in run("targets").output
+    assert kcal() == {ended: 2700, before: 3000, days_ago(3): 2850}

@@ -30,7 +30,7 @@ A terminal app that turns raw weigh-ins and daily food totals into a trend weigh
 - `log all 90.1 30% 2400 180p 70f 250c`: weight and body fat today, food yesterday. The first plain number is weight, the second calories. The rest go in any order.
 - `log dexa 31.5%` and `log estimate 28-32%`: today, saved apart from the scale's reading.
 - `log remove 2026-01-31`: lists what's logged on that date and asks which one to remove.
-- `log measurements`: prompts for each. `trend`: trend weight and TDEE with its range. `targets`: works out the week. `breaks`: add, list or remove a break. `days`: name day types, set their weekdays, or change one date.
+- `log measurements`: prompts for each. `trend`: trend weight and TDEE with its range. `targets`: works out the week, or with `--from` the week from a past date. `breaks`: add, list or remove a break. `days`: name day types, set their weekdays, or change one date.
 - `log` commands take `--date` and ask before replacing an entry. For `log all` it is the morning's date, and food goes on the day before.
 - Keep calories as entered, even when the macros don't add up to them.
 
@@ -76,6 +76,8 @@ A terminal app that turns raw weigh-ins and daily food totals into a trend weigh
 - Default widgets, in order: weight, TDEE, calories, protein, fat, carbs, fibre. Body fat and each measurement can be turned on. E lists every stat to tick and move up or down, saved with the profile.
 - Opening the app never changes targets. When a new week is due, home shows old and new, and A accepts. Changing the rate, phase, calorie floor, day types or breaks midweek offers updated targets the same way, and so does a planned break starting or ending. New weigh-ins and food alone don't.
 - The `targets` command follows the same rule. Midweek it shows the saved targets unchanged. When a new week is due, or one of those changes happens, it works out new ones and saves them without asking.
+- `targets --from` works out the week starting on a past date as if it had been run then: weigh-ins up to that date, food up to the day before, body fat readings up to that date, and any break that was on. Settings are the current ones. It needs food on each of the 28 days before, and a weigh-in on that date or the day before. If not, it lists what's missing and saves nothing. The weekly cap compares with the saved week before it.
+- If that week overlaps saved ones, it shows old and new and asks first. A week that started earlier keeps its days up to the new one, and any that start during the new one are replaced. The next week is due seven days after the date.
 - Food is bars from zero, with gaps for missed days. Each day is marked with the target it had at the time. Past macro targets aren't saved, so they're recalculated from that week's calories. A bar over its target shows above the mark. Fibre has an optional target, blank by default.
 - Weight, TDEE, body fat and measurements are lines. They don't start at zero, but always cover at least 2 kg, 300 kcal, 4 points or 4 cm. On weight, the trend is the line and scale readings are dots.
 - W switches daily widgets between 7, 14 and 28 days. Food ends yesterday, because today's isn't logged until tomorrow. Measurements show the last 7 values.
@@ -144,8 +146,8 @@ Rough layout at 80x24, with made-up numbers. Each small widget has a graph like 
   Check: open a chart from a home widget, change the stat and the time range. Screenshots at both sizes with a break, a gap in the data, full history and none.
 - [ ] **6h. Body.** The measurements table, ratios, sizes and the scale report.
   Check: hand-worked examples for each ratio and for dress and bra sizes, including measurements between sizes and a missing one. In the scale report, try a scale that never moves, one that follows the estimate, one renamed after a reset, and no DEXA or estimate.
-- [ ] **6i. Plan.** Editing days, day types and breaks.
-  Check: change one date without changing the usual week, add and remove a day type, and add, edit and remove a break. An overlapping break is refused with the reason. `days list` and `breaks list` agree with the screen, and home offers updated targets.
+- [ ] **6i. Plan.** Editing days, day types and breaks, and working out targets from a past date, as `targets --from` does.
+  Check: change one date without changing the usual week, add and remove a day type, and add, edit and remove a break. An overlapping break is refused with the reason. `days list` and `breaks list` agree with the screen, and home offers updated targets. Work out a past week and get the same numbers as `targets --from`. A missing food day is named and nothing is saved, and a week that overlaps saved ones shows old and new, and saying no changes nothing.
 - [ ] **7. Ready for other people.** README with install, setup and the CSV template.
   Check: install from a clean clone with `uv tool install` and follow the README using made-up data. Search the tracked files and git history for real figures before the repo goes public.
 - [ ] **8. Delete this file.**

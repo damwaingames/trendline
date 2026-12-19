@@ -41,14 +41,22 @@ from trendline.targets import (
     BREAK_OVERDUE,
     MOST_CHANGE,
     Break,
+    Target,
     Week,
     macro_weight,
     macros,
+    week_of,
     weeks_cutting,
 )
 lazy from trendline.app import TrendlineApp
 lazy from trendline.model import KCAL_PER_KG
-lazy from trendline.week import read_trend, this_week, weight_basis
+lazy from trendline.week import (
+    missing_for,
+    past_week,
+    read_trend,
+    this_week,
+    weight_basis,
+)
 
 app = typer.Typer()
 log = typer.Typer(no_args_is_help=True, help="Log a day's numbers.")
@@ -691,12 +699,46 @@ def show_days(profile: Profile, week: Week, per_kg: float | None) -> None:
         typer.echo(line + (f" ({day.type})" if day.type else ""))
 
 
+def confirm_replacing(week: Week, given: dict[dt.date, Target]) -> None:
+    """Ask first, if a past week shares days with any that are saved."""
+    last = week.start + dt.timedelta(days=6)
+    overlapping = [day for day in given if week.start <= day <= last]
+    before = week_of(week.start - dt.timedelta(days=1), given)
+    if before and (week.start - before).days < 7:
+        overlapping.insert(0, before)
+    if not overlapping:
+        return
+    typer.echo("This overlaps weeks you already have:")
+    for day in overlapping:
+        fate = f"ends early, before {week.start}" if day < week.start else "is replaced"
+        typer.echo(f"  from {day}: {given[day].kcal} kcal a day, {fate}")
+    typer.echo(f"New, from {week.start}: {week.kcal} kcal a day")
+    typer.confirm("Replace?", abort=True)
+
+
 @app.command("targets")
-def show_targets(ctx: typer.Context) -> None:
+def show_targets(
+    ctx: typer.Context,
+    start: Annotated[
+        dt.datetime | None,
+        typer.Option(
+            "--from",
+            formats=["%Y-%m-%d"],
+            help="Work out the week from a past date, as if you'd asked then.",
+        ),
+    ] = None,
+) -> None:
     """This week's calories and macros, for your phase and rate."""
+    today = day_or(start, dt.date.today())
+    if today > dt.date.today():
+        raise typer.BadParameter(f"{today} is in the future")
     with input_errors(), Store(ctx.obj) as store:
-        today = dt.date.today()
-        found = this_week(store, today)
+        if start and (gaps := missing_for(store, today)):
+            typer.echo("Nothing was saved. Log these first:", err=True)
+            for gap in gaps:
+                typer.echo(f"  {gap}", err=True)
+            raise typer.Exit(1)
+        found = past_week(store, today) if start else this_week(store, today)
         profile, coming = found.profile, found.rest
         resting = coming is not None and coming.first <= today
         if found.missing:
@@ -709,9 +751,13 @@ def show_targets(ctx: typer.Context) -> None:
             typer.echo(NEEDS_TDEE, err=True)
             raise typer.Exit(1)
         if found.offer:
+            if start:
+                confirm_replacing(week, store.targets())
             store.save_target(week)
-        history, rests, given = found.history, store.breaks(), store.targets()
-        lean, aims = weight_basis(profile, week, history, store.all(BodyFat))
+        history, rests = found.history, store.breaks()
+        given = {day: last for day, last in store.targets().items() if day <= today}
+        readings = [fat for fat in store.all(BodyFat) if fat.date <= today]
+        lean, aims = weight_basis(profile, week, history, readings)
 
     now, unit = week.now, profile.weight_unit
     kg = KG_PER[unit]

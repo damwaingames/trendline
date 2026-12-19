@@ -204,19 +204,22 @@ def plan_week(
     given: dict[dt.date, Target],
     changed: dict[dt.date, str],
     today: dt.date,
+    start: dt.date | None = None,
 ) -> Week:
     """This week's calories.
 
     `given` is the target for each week so far. `changed` is the type of any date
-    that isn't following the usual week.
+    that isn't following the usual week. Without a `start`, today is in the latest
+    week or starts a new one.
     """
 
     def same_phase(week: dt.date) -> bool:
         return week not in given or given[week].phase in (None, profile.phase)
 
-    start = max(given, default=today)
-    if (today - start).days >= 7 or not same_phase(start):
-        start = today
+    if start is None:
+        start = max(given, default=today)
+        if (today - start).days >= 7 or not same_phase(start):
+            start = today
     extra = [extra for _, _, extra in week_extras(profile, start, changed)]
 
     now = history[-1]

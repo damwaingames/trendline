@@ -26,14 +26,29 @@ from trendline.targets import (
 )
 
 
-def read_trend(store: Store) -> tuple[list[Estimate], bool]:
-    """Each day's estimate, and whether there's anything to base a TDEE on."""
-    weights, calories = store.weights(), store.calories()
+def read_trend(
+    store: Store, until: dt.date = dt.date.max
+) -> tuple[list[Estimate], bool]:
+    """Each day's estimate, and whether there's anything to base a TDEE on.
+
+    It stops at the last weigh-in, and food from that day on isn't used.
+    """
+    weights = {day: kg for day, kg in store.weights().items() if day <= until}
+    calories = store.calories()
     if not weights:
         return [], False
     guess = formula_tdee(store.profile(), weights[min(weights)])
     history = estimates(weights, calories, guess)
     return history, guess is not None or bool(calories)
+
+
+def phase_on(store: Store, day: dt.date) -> tuple[Profile, Break | None]:
+    """The profile with that day's phase, and the break that's on then or next."""
+    profile = store.profile()
+    rest = next((rest for rest in store.breaks() if rest.last >= day), None)
+    if rest and rest.first <= day:
+        profile = profile.model_copy(update={"phase": "maintenance"})
+    return profile, rest
 
 
 @dataclass(frozen=True)
@@ -53,10 +68,8 @@ class ThisWeek:
 
 def this_week(store: Store, today: dt.date) -> ThisWeek:
     """Work out the week without saving anything."""
-    profile, given, changed = store.profile(), store.targets(), store.changed_days()
-    rest = next((rest for rest in store.breaks() if rest.last >= today), None)
-    if rest and rest.first <= today:
-        profile = profile.model_copy(update={"phase": "maintenance"})
+    given, changed = store.targets(), store.changed_days()
+    profile, rest = phase_on(store, today)
     missing = missing_settings(profile)
     history, has_tdee = read_trend(store)
 
@@ -79,6 +92,28 @@ def this_week(store: Store, today: dt.date) -> ThisWeek:
         week = week_of(saved.start - dt.timedelta(days=1), given)
         before = as_week(week, given[week], profile, history, changed) if week else None
     return ThisWeek(profile, history, has_tdee, missing, rest, saved, offer, before)
+
+
+def missing_for(store: Store, start: dt.date) -> list[str]:
+    """What has to be logged before the week from a past date can be worked out."""
+    weights, eaten = store.weights(), store.calories()
+    before = [start - dt.timedelta(days=n) for n in range(28, 0, -1)]
+    found = [f"food on {day}" for day in before if day not in eaten]
+    if not weights.keys() & {start, before[-1]}:
+        found.append(f"a weigh-in on {before[-1]} or {start}")
+    return found
+
+
+def past_week(store: Store, start: dt.date) -> ThisWeek:
+    """Work out the week from a past date, with only what was logged by then."""
+    profile, rest = phase_on(store, start)
+    missing = missing_settings(profile)
+    history, has_tdee = read_trend(store, start)
+    offer = None
+    if history and not missing:
+        eaten, given, changed = store.calories(), store.targets(), store.changed_days()
+        offer = plan_week(profile, history, eaten, given, changed, start, start)
+    return ThisWeek(profile, history, has_tdee, missing, rest, None, offer, None)
 
 
 def as_week(
