@@ -1,4 +1,4 @@
-from trendline.graph import DATA, MARK, bars, centre, lines
+from trendline.graph import DATA, MARK, bars, centre, lines, share_bars
 
 
 def drawn(rows):
@@ -69,3 +69,21 @@ def test_every_bar_is_an_odd_width_with_its_label_under_the_middle():
         assert len({len(bar) for bar in found}) == 1, width
         middles = [bar[len(bar) // 2] for bar in found]
         assert middles == [centre(width, 7, n) for n in range(7)], width
+
+
+def test_a_steep_line_has_no_gaps():
+    rows = lines([2500, 2900, 2500, 2900], [], 300, 4, 5)
+    assert len(rows_used(rows)) == 5
+
+
+def test_a_target_is_only_marked_on_its_own_day():
+    targets = [(1500,)] * 14
+    targets[4] = (2400,)
+    up = marks(bars([100] * 14, targets, 14, 4))
+    assert [n for n, height in up.items() if height == max(up.values())] == [4]
+
+
+def test_days_that_share_a_bar_only_count_targets_for_logged_days():
+    targets = [(2000,), (2600,), (2000,), (2200,), (2000,), (2200,)]
+    shared = share_bars([2150, None, 1000, 2000, None, None], targets, 3)
+    assert shared == [(2150, (2000,)), (1500, (2100,)), (None, (2100,))]

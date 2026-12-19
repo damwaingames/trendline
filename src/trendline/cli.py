@@ -376,6 +376,7 @@ def edit_profile(
         float | None,
         typer.Option(help=HELP["fat_floor"]),
     ] = None,
+    fibre: Annotated[str | None, typer.Option(help=f"{HELP['fibre']} Or none.")] = None,
 ) -> None:
     """Show your settings, or change the ones you give."""
     with input_errors(), Store(ctx.obj) as store:
@@ -401,15 +402,16 @@ def edit_profile(
             "goal_body_fat": (goal_body_fat, percent_range),
             "lean_loss": (lean_loss, percent_range),
             "protein": (protein, number_range),
+            "fibre": (fibre, number),
         }
         for name, (text, parse) in parsed.items():
             if text is not None:
-                clear = text == "none" and name.startswith("goal_")
+                clear = text == "none" and name.startswith(("goal_", "fibre"))
                 changes[name] = None if clear else parse(text)
         if changes:
             store.save_profile(Profile.model_validate(old.model_dump() | changes))
         for name, value in store.profile():
-            if name in ("day_types", "usual_week"):
+            if name in ("day_types", "usual_week", "widgets"):
                 continue
             typer.echo(f"{name}: {'not set' if value in (None, '') else value}")
 

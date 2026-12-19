@@ -1,12 +1,15 @@
 import re
 from datetime import date, timedelta
+from itertools import pairwise
 
 import pytest
 from factories import log_loss, old_target
+from textual.widgets import Input
+from textual.widgets._footer import FooterKey
 
-from trendline.app import WIDGETS
-from trendline.entries import Food, WeighIn
-from trendline.profile import WEEKDAYS, Profile
+from trendline.app import Tile
+from trendline.entries import BodyFat, Food, Measurements, WeighIn
+from trendline.profile import WEEKDAYS, WIDGETS, Profile
 from trendline.store import Store
 from trendline.week import this_week
 
@@ -428,5 +431,171 @@ def test_losing_much_too_fast_raises_calories_and_says_why(drive, cutting, data_
     async def steps(pilot):
         assert "2000 → 21" in report(pilot)
         assert "too fast" in report(pilot)
+
+    drive(steps)
+
+
+def test_fibre_is_marked_only_once_it_has_a_target(drive, settled, run, data_dir):
+    with Store(data_dir) as store:
+        store.save(Food(date=days_ago(2), fibre_g=20))
+
+    async def steps(pilot):
+        assert marked(tile(pilot, "fibre_g")) == [None] * 7
+        await pilot.press("s")
+        pilot.app.screen.query_one("#fibre", Input).value = "30"
+        await pilot.press("ctrl+s")
+        assert "30" in tile(pilot, "fibre_g")[1]
+        assert None not in marked(tile(pilot, "fibre_g"))
+
+        assert run("profile", "--fibre", "none").exit_code == 0
+        await pilot.press("5", "1")
+        assert marked(tile(pilot, "fibre_g")) == [None] * 7
+
+    drive(steps)
+
+
+def widgets(pilot):
+    return [tile.id for tile in pilot.app.screen.query(Tile)]
+
+
+def test_chosen_widgets_keep_their_order_after_a_restart(drive, settled):
+    async def choose(pilot):
+        await pilot.press("e", "down", "space", "down", "u", "u", "ctrl+s")
+        assert widgets(pilot)[:3] == ["kcal", "weight", "protein_g"]
+        assert pilot.app.focused.id == "kcal"
+        assert tile(pilot, "kcal")[0].startswith("┏")
+        large, small = (pilot.app.screen.query_one(f"#{n}") for n in ("kcal", "weight"))
+        assert large.size.width > 2 * small.size.width
+
+    async def restarted(pilot):
+        assert widgets(pilot)[:3] == ["kcal", "weight", "protein_g"]
+        assert "tdee" not in widgets(pilot)
+
+    drive(choose)
+    drive(restarted)
+
+
+def show(data_dir, *names):
+    with Store(data_dir) as store:
+        profile = store.profile().model_copy(update={"widgets": names})
+        store.save_profile(profile)
+
+
+def test_body_fat_is_the_apps_estimate_and_ignores_the_scale(drive, settled, data_dir):
+    show(data_dir, "weight", "body_fat")
+    with Store(data_dir) as store:
+        for n in range(10):
+            store.save(WeighIn(date=days_ago(n), weight_kg=80))
+            store.save(BodyFat(date=days_ago(n), method="scale", low=45, high=45))
+        store.save(BodyFat(date=days_ago(4), method="eye", low=28, high=32))
+
+    async def steps(pilot):
+        shown = tile(pilot, "body_fat")
+        assert "30%" in shown[0] or "30.0%" in shown[0]
+        assert "28 to 32" in shown[1]
+        # Nothing to draw until the day of the estimate, the third of the seven.
+        graph = [line[2:-2] for line in shown[2:-2]]
+        assert {row[:4].strip() for row in graph} == {""}
+        assert any(row[4:].strip() for row in graph)
+
+    drive(steps)
+
+
+def test_a_measurement_shows_its_last_seven_values(drive, settled, data_dir):
+    show(data_dir, "weight", "left_upper_arm_cm", "waist_cm")
+    with Store(data_dir) as store:
+        for n in range(9):
+            day, cm = days_ago(30 * n), 90.5 + n
+            store.save(Measurements(date=day, waist_cm=cm, left_upper_arm_cm=112.5))
+
+    async def steps(pilot):
+        shown = tile(pilot, "waist_cm")
+        assert "90.5" in shown[0]
+        assert "-1" in shown[1]
+        first, last = days_ago(180), days_ago(0)
+        dates = shown[-2].strip("│ ")
+        assert dates.startswith(f"{first.day} {first:%b}")
+        assert dates.endswith(f"{last.day} {last:%b}")
+        assert sum(line.count("•") for line in shown) == 7
+        arm = tile(pilot, "left_upper_arm_cm")
+        assert "112.5" in arm[0]
+        assert {len(line) for line in (*shown, *arm)} == {18}
+
+    drive(steps)
+
+
+def test_w_switches_between_7_14_and_28_days(drive, settled, data_dir):
+    with Store(data_dir) as store:
+        for n in range(1, 29):
+            store.save(Food(date=days_ago(n), kcal=1000 if n <= 7 else 3000))
+
+    async def steps(pilot):
+        for days, average in ((7, 1000), (14, 2000), (28, 2500), (7, 1000)):
+            shown = tile(pilot, "kcal")
+            assert str(average) in shown[0]
+            assert (
+                f"last {days} days"
+                in pilot.app.screen.query_one("#hint").render().plain
+            )
+            assert {len(line) for line in shown} == {18}
+            await pilot.press("w")
+
+    drive(steps)
+
+
+def test_every_widget_can_be_reached_and_keeps_its_shape(drive, settled, data_dir, run):
+    names = ["waist_cm", "weight", "tdee", "kcal", "body_fat", "left_upper_arm_cm"]
+    names += ["underbust_cm", "shoulders_cm"]
+    show(data_dir, *names)
+    run("profile", "--weight-unit", "lb")
+    with Store(data_dir) as store:
+        for n in range(40):
+            day = days_ago(n)
+            lengths = {name: 112.5 for name in names if name.endswith("_cm")}
+            store.save(WeighIn(date=day, weight_kg=170 + n / 4))
+            store.save(Food(date=day, kcal=2500))
+            store.save(Measurements(date=day, **lengths))
+        store.save(BodyFat(date=days_ago(30), method="dexa", low=30, high=34))
+
+    async def steps(pilot):
+        panel = pilot.app.screen.query_one("#tiles")
+        await pilot.press("right", "right", "right", "down", "down")
+        for name in reversed(names):
+            assert pilot.app.focused.id == name
+            assert panel.region.contains_region(pilot.app.focused.region)
+            await pilot.press("left")
+        for _ in range(3):
+            for name in names:
+                assert len({len(line) for line in tile(pilot, name)}) == 1
+                assert len(tile(pilot, name)) >= 7
+            await pilot.press("w")
+
+    drive(steps)
+
+
+def test_every_key_shows_in_the_footer_at_80_columns(drive, cutting):
+    async def steps(pilot):
+        assert "a to accept" in report(pilot)
+        keys = [*pilot.app.screen.query(FooterKey)]
+        assert {"a", "e", "w", "l", "s", "q"} <= {key.key for key in keys}
+        edges = sorted((key.region.x, key.region.right) for key in keys)
+        assert all(right <= x for (_, right), (x, _) in pairwise([*edges, (80, 80)]))
+
+    drive(steps)
+
+
+@pytest.mark.parametrize("earlier", [True, False])
+def test_body_fat_uses_a_dexa_from_after_the_last_weigh_in(
+    drive, settled, data_dir, earlier
+):
+    show(data_dir, "weight", "body_fat")
+    with Store(data_dir) as store:
+        store.save(*(WeighIn(date=days_ago(n), weight_kg=80) for n in range(1, 10)))
+        store.save(BodyFat(date=days_ago(0), method="dexa", low=28, high=28))
+        if earlier:
+            store.save(BodyFat(date=days_ago(9), method="eye", low=34, high=38))
+
+    async def steps(pilot):
+        assert "28.0%" in tile(pilot, "body_fat")[0]
 
     drive(steps)

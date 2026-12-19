@@ -1,9 +1,10 @@
 """The app: everything the commands can log, on screen."""
 
 import datetime as dt
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from functools import partial
+from math import ceil
 from textwrap import wrap
 from typing import ClassVar, get_args
 
@@ -16,9 +17,17 @@ from textual.message import Message
 from textual.reactive import reactive
 from textual.screen import ModalScreen, Screen
 from textual.widget import Widget
-from textual.widgets import Button, DataTable, Footer, Input, Label, Select
+from textual.widgets import (
+    Button,
+    DataTable,
+    Footer,
+    Input,
+    Label,
+    Select,
+    SelectionList,
+)
 
-from trendline.describe import NUTRIENTS, describe, ends, label
+from trendline.describe import LENGTHS, NUTRIENTS, describe, ends, label
 from trendline.entries import (
     KINDS,
     BodyFat,
@@ -31,7 +40,7 @@ from trendline.entries import (
     number_range,
     percent_range,
 )
-from trendline.graph import Cell, centre
+from trendline.graph import Cell
 from trendline.profile import (
     CM_PER,
     HELP,
@@ -44,14 +53,13 @@ from trendline.profile import (
     in_units,
 )
 from trendline.report import Section, fit, read_report
-from trendline.stats import Stat, read_stats
+from trendline.stats import TITLES, Stat, read_stats
 from trendline.store import Store
 from trendline.targets import Week
 from trendline.week import this_week
 
 DAY = dt.timedelta(days=1)
 MUTED = "$text-muted"
-WIDGETS = ("weight", "tdee", "kcal", "protein_g", "fat_g", "carbs_g", "fibre_g")
 SETTINGS = {
     "weight_unit": "Weight unit",
     "measurement_unit": "Measurement unit",
@@ -68,6 +76,7 @@ SETTINGS = {
     "lean_loss": "Lean share %",
     "protein": "Protein",
     "fat_floor": "Fat floor",
+    "fibre": "Fibre target",
     "scale": "Scale",
 }
 CHOICES = {
@@ -389,13 +398,68 @@ def daily_dialog(
 
 def measurements_dialog(store: Store, day: dt.date) -> EntriesDialog:
     unit = store.profile().measurement_unit
-
-    names = [name for name in Measurements.model_fields if name.endswith("_cm")]
     boxes = [
         amount(f"{label(name)} ({unit})", name, Measurements, CM_PER[unit])
-        for name in names
+        for name in LENGTHS
     ]
     return EntriesDialog(store, DatePanel("Measured on", "measured", day, boxes, store))
+
+
+class WidgetsDialog(Dialog):
+    """Every stat, to tick the ones home shows and put them in order."""
+
+    BINDINGS: ClassVar[list[BindingType]] = [
+        ("u", "move_up", "Move up"),
+        ("d", "move_down", "Move down"),
+    ]
+
+    def __init__(self, store: Store) -> None:
+        super().__init__()
+        self.store = store
+        chosen = store.profile().widgets
+        self.order = [*chosen, *(name for name in TITLES if name not in chosen)]
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="dialog"):
+            yield Label("Space shows or hides a widget. The first one is large.")
+            yield SelectionList[str](id="widgets", compact=True)
+        yield Label(id="problem", markup=False)
+        with Horizontal(classes="buttons"):
+            yield Button("Save ^S", id="save", variant="primary")
+            yield Button("Move up U", id="move_up")
+            yield Button("Move down D", id="move_down")
+            yield Button("Cancel Esc", id="cancel")
+
+    def on_mount(self) -> None:
+        self.fill(self.store.profile().widgets, 0)
+
+    def fill(self, chosen: Collection[str], highlighted: int) -> None:
+        listed = self.query_one(SelectionList)
+        listed.clear_options()
+        listed.add_options((TITLES[name], name, name in chosen) for name in self.order)
+        listed.highlighted = highlighted
+        listed.focus()
+
+    def move(self, by: int) -> None:
+        listed = self.query_one(SelectionList)
+        old = listed.highlighted or 0
+        new = min(max(old + by, 0), len(self.order) - 1)
+        self.order.insert(new, self.order.pop(old))
+        self.fill(listed.selected, new)
+
+    def action_move_up(self) -> None:
+        self.move(-1)
+
+    def action_move_down(self) -> None:
+        self.move(1)
+
+    def save(self) -> None:
+        selected = self.query_one(SelectionList).selected
+        chosen = tuple(name for name in self.order if name in selected)
+        if not chosen:
+            raise ValueError("Tick at least one.")
+        profile = self.store.profile()
+        self.store.save_profile(profile.model_copy(update={"widgets": chosen}))
 
 
 class Confirm(ModalScreen[bool]):
@@ -436,10 +500,22 @@ class Page(Screen[None]):
                 )
             yield Label(self.sub_title or "", id="hint")
         yield from self.contents()
-        yield Footer()
+        yield Footer(show_command_palette=False)
 
     def contents(self) -> ComposeResult:
         yield Label("Nothing here yet.", classes="empty")
+
+
+def fit_heading(title: str, value: str, across: str, width: int) -> str:
+    """A title and its value between two corners, with as much space as there's room for."""
+    room = width - 2
+    short = value.partition(" ")[0]
+    afters = [f" {value} ", f"{value} ", f" {short} ", f"{short} ", short]
+    for before in (f"{across} {title} ", f" {title} "):
+        for after in afters if value else [""]:
+            if len(before) + len(after) <= room:
+                return before + across * (room - len(before) - len(after)) + after
+    return f" {title} "[:room].ljust(room, across)
 
 
 class Tile(Widget, can_focus=True):
@@ -450,28 +526,18 @@ class Tile(Widget, can_focus=True):
     def render(self) -> Content:
         left, across, right = "┏━┓" if self.has_focus else "┌─┐"
         edge = "$text" if self.has_focus else MUTED
-        title, value = f" {self.stat.title} ", self.stat.value
-        room = self.size.width - 3 - len(title)
-        if len(value) >= room:
-            value = value.partition(" ")[0]
-        value = f" {value} " if value else ""
-        if len(value) > room:
-            value = value.removeprefix(" ")
-        fill = across * (room - len(value))
-        rows: list[list[Cell]] = [[(self.stat.note, MUTED)]]
-        wide, high = self.size.width - 4, self.size.height - 4
+        heading = fit_heading(self.stat.title, self.stat.value, across, self.size.width)
+        wide, high = self.size.width - 4, self.size.height - 3
+        note = next((note for note in self.stat.notes if len(note) <= wide), "")
+        rows: list[list[Cell]] = [[(note, MUTED)]]
         if self.stat.draw:
             rows += self.stat.draw(wide, high)
-            letters = [" "] * wide
-            for n, day in enumerate(self.stat.days):
-                letters[centre(wide, len(self.stat.days), n)] = f"{day:%a}"[0]
-            rows.append([("".join(letters), MUTED)])
         else:
             rows += [[(line, "")] for line in wrap(self.stat.needs, max(1, wide))]
         rows += [[("", "")]] * (self.size.height - 2 - len(rows))
 
         side, bottom = ("┃", "┗━┛") if self.has_focus else ("│", "└─┘")
-        pieces: list[Cell] = [(f"{left}{across}{title}{fill}{value}{right}\n", edge)]
+        pieces: list[Cell] = [(f"{left}{heading}{right}\n", edge)]
         for row in rows:
             space = " " * (wide - sum(len(text) for text, _ in row))
             pieces += [(f"{side} ", edge), *row, (f"{space} {side}\n", edge)]
@@ -487,6 +553,9 @@ class Home(Page):
     BINDINGS: ClassVar[list[BindingType]] = [
         ("enter", "app.switch_mode('charts')", "Chart"),
         ("a", "accept", "Accept"),
+        ("e", "widgets", "Widgets"),
+        ("w", "days", "Days"),
+        Binding("escape", "app.switch_mode('home')", show=False),
         Binding("pageup", "scroll_report(-1)", show=False),
         Binding("pagedown", "scroll_report(1)", show=False),
         Binding("left", "move(-1)", show=False),
@@ -499,33 +568,51 @@ class Home(Page):
         super().__init__(name, store)
         self.offer: Week | None = None
         self.sections: list[Section] = []
+        self.days = 7
 
     def action_move(self, by: int) -> None:
         tiles = [*self.query(Tile)]
         now = next((n for n, tile in enumerate(tiles) if tile.has_focus), 0)
         new = 1 if now == 0 and by == self.ACROSS else max(0, now + by)
-        if new < len(tiles):
+        last = len(tiles) - 1
+        if new > last and (now - 1) // self.ACROSS < (last - 1) // self.ACROSS:
+            new = last
+        if new <= last:
             tiles[new].focus()
 
     def contents(self) -> ComposeResult:
         with Horizontal():
             with Container(id="report"):
                 yield Label(markup=False)
-            with Container(id="tiles"), Grid():
-                for name in WIDGETS:
-                    yield Tile(id=name)
+            with Container(id="tiles"):
+                yield Grid()
 
-    def on_screen_resume(self) -> None:
+    async def on_screen_resume(self) -> None:
+        await self.show_chosen()
         self.reload()
+
+    async def show_chosen(self) -> None:
+        """Show the chosen widgets, if they aren't the ones on screen."""
+        names, shown = self.store.profile().widgets, [*self.query(Tile)]
+        if names == tuple(tile.id for tile in shown):
+            return
+        grid, rows = self.query_one(Grid), ceil((len(names) - 1) / self.ACROSS)
+        with self.app.batch_update():
+            await grid.remove_children()
+            grid.styles.grid_rows = "8fr" + " 7fr" * rows
+            grid.styles.min_height = 8 + 7 * rows
+            await grid.mount(*(Tile(id=name) for name in names))
+        self.query(Tile).first().focus()
 
     def reload(self) -> None:
         today = dt.date.today()
         found = this_week(self.store, today)
         self.offer, self.sections = found.offer, read_report(self.store, found, today)
-        for name, stat in read_stats(self.store, found, today).items():
-            self.query_one(f"#{name}", Tile).stat = stat
+        stats = read_stats(self.store, found, today, self.days)
+        for tile in self.query(Tile):
+            tile.stat = stats[tile.id or ""]
         self.query_one("#hint", Label).update(
-            f"{today:%a} {today.day} {today:%b} · last 7 days"
+            f"{today:%a} {today.day} {today:%b} · last {self.days} days"
         )
         self.on_resize()
         self.refresh_bindings()
@@ -537,6 +624,13 @@ class Home(Page):
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool:
         return action != "accept" or self.offer is not None
+
+    def action_days(self) -> None:
+        self.days = {7: 14, 14: 28, 28: 7}[self.days]
+        self.reload()
+
+    def action_widgets(self) -> None:
+        self.app.push_screen(WidgetsDialog(self.store))
 
     def action_scroll_report(self, pages: int) -> None:
         panel = self.query_one("#report")

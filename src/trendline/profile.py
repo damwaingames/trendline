@@ -11,6 +11,8 @@ Weekday = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 Phase = Literal["cutting", "maintenance", "bulking"]
 
 WEEKDAYS: tuple[Weekday, ...] = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+# Home's widgets to begin with. The first one is large.
+WIDGETS = ("weight", "tdee", "kcal", "protein_g", "fat_g", "carbs_g", "fibre_g")
 KG_PER = {"kg": 1.0, "lb": 0.45359237}
 CM_PER = {"cm": 1.0, "in": 2.54}
 
@@ -25,6 +27,7 @@ HELP = {
     "fat_floor": "The least fat a day, in grams per kg of fat-free mass. The usual "
     "advice is partly about your body making its own sex hormones, so it can be lower "
     "if yours come from medication.",
+    "fibre": "Grams a day to aim for. Without one, home shows no target.",
 }
 
 
@@ -68,6 +71,9 @@ class Profile(BaseModel):
     lean_loss: PercentRange = (15, 25)
     protein: PerKg = (1.8, 1.8)
     fat_floor: Amount = 0.6
+    # Grams a day.
+    fibre: Positive | None = None
     # Extra kcal for each type of day, and the type each weekday usually is.
     day_types: dict[str, Amount] = {}
     usual_week: dict[Weekday, str] = {}
+    widgets: tuple[str, ...] = WIDGETS

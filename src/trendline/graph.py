@@ -1,12 +1,16 @@
-"""Small graphs made of text. Every function returns rows of (text, style) pieces."""
+"""Small graphs made of text. Every graph is rows of (text, style) pieces."""
 
+import datetime as dt
 from collections.abc import Sequence
 from itertools import pairwise
+from math import ceil
+from statistics import fmean
 
 Cell = tuple[str, str]
 Points = Sequence[float | None]
 
 DATA, MARK = "$primary", "$text-muted"
+MOST_LETTERS = 14
 # The bit for each dot in a braille character, by row and then column.
 BRAILLE = ((0x01, 0x08), (0x02, 0x10), (0x04, 0x20), (0x40, 0x80))
 
@@ -22,6 +26,13 @@ def bar_columns(width: int, count: int, number: int) -> range:
 def centre(width: int, count: int, number: int) -> int:
     bar = bar_columns(width, count, number)
     return bar[len(bar) // 2]
+
+
+def line_dots(width: int, count: int) -> list[int]:
+    """The braille dot across for each point. Two fit in a column."""
+    if width // count > 1:
+        return [2 * centre(width, count, n) for n in range(count)]
+    return [int((n + 0.5) * 2 * width / count) for n in range(count)]
 
 
 def lines(
@@ -45,25 +56,47 @@ def lines(
         cell = y // 4, x // 2
         bits[cell] = bits.get(cell, 0) | BRAILLE[y % 4][x % 2]
 
+    across = line_dots(width, len(points))
     placed = [
-        (2 * centre(width, len(points), n), down(value))
-        for n, value in enumerate(points)
+        (x, down(value))
+        for x, value in zip(across, points, strict=True)
         if value is not None
     ]
     for x, y in placed:
         mark(x, y)
     for (x, y), (next_x, next_y) in pairwise(placed):
-        for step in range(next_x - x):
-            mark(x + step, round(y + (next_y - y) * step / (next_x - x)))
+        steps = max(next_x - x, abs(next_y - y))
+        for n in range(steps):
+            along = n / steps
+            mark(round(x + (next_x - x) * along), round(y + (next_y - y) * along))
 
     cells = {cell: (chr(0x2800 + found), DATA) for cell, found in bits.items()}
-    for n, value in enumerate(dots):
+    for x, value in zip(across, dots, strict=bool(dots)):
         if value is not None:
-            cells[down(value) // 4, centre(width, len(dots), n)] = "•", MARK
+            cells[down(value) // 4, x // 2] = "•", MARK
     return [
         [cells.get((row, column), (" ", "")) for column in range(width)]
         for row in range(height)
     ]
+
+
+def share_bars(
+    values: Points, targets: Sequence[tuple[float, ...]], width: int
+) -> list[tuple[float | None, tuple[float, ...]]]:
+    """Each bar's value and target. Without a column for each day, some share one.
+
+    A shared bar is the average of its logged days, and so is its target.
+    """
+    each = max(1, ceil(len(values) / max(1, width)))
+    shared = []
+    for start in range(0, len(values), each):
+        days = [*zip(values, targets, strict=True)][start : start + each]
+        logged = [day for day in days if day[0] is not None]
+        eaten = [value for value, _ in days if value is not None]
+        marks = [target for _, target in logged or days if target]
+        average = tuple(map(fmean, zip(*marks, strict=True)))
+        shared.append((fmean(eaten) if eaten else None, average))
+    return shared
 
 
 def bars(
@@ -94,7 +127,7 @@ def bars(
             level = max(level, up + 2) if over else min(level, up)
         bar = bar_columns(width, len(values), n)
         for up in marks:
-            for column in range(bar.start, bar.start + max(2, width // len(values))):
+            for column in range(bar.start, bar.start + max(1, width // len(values))):
                 cells[up // 8, column] = "─" if up % 8 else "▁", MARK
         for up in range(height):
             full = min(8, level - 8 * up)
@@ -105,3 +138,22 @@ def bars(
         [cells.get((up, column), (" ", "")) for column in range(width)]
         for up in reversed(range(height))
     ]
+
+
+def labels(
+    days: Sequence[dt.date], columns: Sequence[int], width: int, dated: bool = False
+) -> list[Cell]:
+    """A letter under each day, or the first and last date if there are too many."""
+    row = [" "] * width
+    if not dated and len(days) == len(columns) <= MOST_LETTERS:
+        for day, column in zip(days, columns, strict=True):
+            row[column] = f"{day:%a}"[0]
+        return [("".join(row), MARK)]
+    first, last = (f"{day.day} {day:%b}" for day in (days[0], days[-1]))
+    if len(days) == 1:
+        return [(last.center(width), MARK)]
+    start, end = columns[0], columns[-1] + 1
+    if end - start <= len(first) + len(last):
+        start, end = 0, width
+    text = " " * start + first + last.rjust(end - start - len(first))
+    return [(text.ljust(width), MARK)]

@@ -92,6 +92,10 @@ DataTable {
     height: 1fr;
 }
 
+#widgets {
+    height: 1fr;
+}
+
 #report {
     width: 25;
     padding: 0 0 0 1;
@@ -109,12 +113,10 @@ DataTable {
 
 #tiles Grid {
     grid-size: 3;
-    grid-rows: 8fr 7fr 7fr;
     height: 1fr;
-    min-height: 22;
 }
 
-#tiles #weight {
+#tiles Tile:first-of-type {
     column-span: 3;
 }
 

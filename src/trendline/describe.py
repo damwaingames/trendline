@@ -1,9 +1,10 @@
 """How entries read to a person, on the command line and in the app."""
 
-from trendline.entries import BodyFat, Entry, Food, WeighIn
+from trendline.entries import BodyFat, Entry, Food, Measurements, WeighIn
 from trendline.profile import KG_PER, Profile
 
 NUTRIENTS = [name for name in Food.model_fields if name.endswith("_g")]
+LENGTHS = [name for name in Measurements.model_fields if name.endswith("_cm")]
 
 
 def ends(low: float, high: float) -> str:

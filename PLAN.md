@@ -74,15 +74,15 @@ A terminal app that turns raw weigh-ins and daily food totals into a trend weigh
 **Home**
 - The weekly report stays on the left: calories and macros with the change from last week and why, the calories for each kind of day when days differ, actual and target rate, weeks since the last break and the next one planned, and days missing in the last week. The actual rate comes from the trend over the last 4 weeks, or since the first weigh-in if that's shorter.
 - Widgets are on the right and scroll. The first one is large. The rest are small, three across at 80x24.
-- Default widgets, in order: weight, TDEE, calories, protein, fat, carbs, fibre. Body fat and each measurement can be turned on. E lists every stat to tick and move up or down, saved with the profile.
+- Default widgets, in order: weight, TDEE, calories, protein, fat, carbs, fibre. Body fat and each measurement can be turned on. E lists every stat to tick with Space and move with U and D, saved with the profile. At least one stays on.
 - Opening the app never changes targets. When a new week is due, home shows old and new, and A accepts. Changing the rate, phase, calorie floor, day types or breaks midweek offers updated targets the same way, and so does a planned break starting or ending. New weigh-ins and food alone don't.
 - The `targets` command follows the same rule. Midweek it shows the saved targets unchanged. When a new week is due, or one of those changes happens, it works out new ones and saves them without asking.
 - `targets --from` works out the week starting on a past date as if it had been run then: weigh-ins up to that date, food up to the day before, body fat readings up to that date, and any break that was on. Settings are the current ones. It needs food on each of the 28 days before, and a weigh-in on that date or the day before. If not, it lists what's missing and saves nothing. The weekly cap compares with the saved week before it.
 - If that week overlaps saved ones, it shows old and new and asks first. A week that started earlier keeps its days up to the new one, and any that start during the new one are replaced. The next week is due seven days after the date.
-- Food is bars from zero, with gaps for missed days. Each day is marked with the target it had at the time. Past macro targets aren't saved, so they're recalculated from that week's calories. A bar over its target shows above the mark. Fibre has an optional target, blank by default.
+- Food is bars from zero, with gaps for missed days. Each day is marked with the target it had at the time. Past macro targets aren't saved, so they're recalculated from that week's calories. A bar over its target shows above the mark. Fibre has an optional target, blank by default. Past days are marked with the current one.
 - Weight, TDEE, body fat and measurements are lines. They don't start at zero, but always cover at least 2 kg, 300 kcal, 4 points or 4 cm. On weight, the trend is the line and scale readings are dots.
-- W switches daily widgets between 7, 14 and 28 days. Food ends yesterday, because today's isn't logged until tomorrow. Measurements show the last 7 values.
-- The body fat widget shows the app's own estimate with its range, never scale readings.
+- W switches daily widgets between 7, 14 and 28 days, starting at 7 each time the app opens. When there are more days than columns, each bar is the average of two or more days. Past 14 days, the first and last dates replace the letters. Food ends yesterday, because today's isn't logged until tomorrow. Measurements show the last 7 values.
+- The body fat widget shows the app's own estimate with its range, never scale readings. Each day uses the latest DEXA or estimate there was by then, so it starts at the first one.
 - Arrow keys or the mouse move between widgets. Enter opens that stat's chart.
 - With little data the layout stays the same, and each widget says what it needs. If a setting is missing, the report names it and opens settings. While TDEE is mostly a guess, its widget says so.
 
@@ -137,7 +137,7 @@ Rough layout at 80x24, with made-up numbers. Each small widget has a graph like 
   Check: tests for the minimum ranges, gaps on missed days, bars starting at zero, a bar over its target, and a target that changed partway through the 7 days. Screenshots at 80x24 and 120x36, with full history and with none.
 - [x] **6c. The weekly report.** The left side of home, accepting targets, and `targets` no longer changing them midweek.
   Check: opening home when a week is due saves nothing until A is pressed. Logging a weigh-in midweek offers nothing. Changing the rate, phase, a day type or a break does, and so does a planned break starting or ending midweek. Running `targets` twice in a week with a new weigh-in between gives the same numbers. With higher days set, the report shows both amounts. Each reason for a change is shown, and a missing setting is named.
-- [ ] **6d. Choosing widgets.** The list to tick and reorder, 7, 14 and 28 days, and the optional fibre target.
+- [x] **6d. Choosing widgets.** The list to tick and reorder, 7, 14 and 28 days, and the optional fibre target.
   Check: turn on body fat and a measurement, move one to the top, restart, and they stay. Every widget can be reached by scrolling at 80x24. Body fat ignores scale readings, and fibre has no mark until a target is set.
 - [ ] **6e. The log.** One row per day, opening a day, removing from it, and jumping around.
   Check: a day with weight, food, two body fat readings and measurements is one row, and D removes only the one picked. Enter opens both dates on the row's date. Go to a missed day, fill it in, and move back a month.
