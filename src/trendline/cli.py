@@ -8,6 +8,7 @@ import platformdirs
 import typer
 
 from trendline import files
+from trendline.describe import NUTRIENTS, describe, label, source
 from trendline.entries import (
     KINDS,
     BodyFat,
@@ -24,6 +25,7 @@ from trendline.files import FileProblem, Unsourced
 from trendline.model import KCAL_PER_KG, Estimate, estimates, formula_tdee
 from trendline.profile import (
     CM_PER,
+    HELP,
     KG_PER,
     WEEKDAYS,
     Formula,
@@ -31,6 +33,7 @@ from trendline.profile import (
     Phase,
     Profile,
     WeightUnit,
+    in_units,
 )
 from trendline.store import NewerData, Store
 from trendline.targets import (
@@ -47,7 +50,7 @@ from trendline.targets import (
     weeks_cutting,
 )
 
-app = typer.Typer(no_args_is_help=True)
+app = typer.Typer()
 log = typer.Typer(no_args_is_help=True, help="Log a day's numbers.")
 app.add_typer(log, name="log")
 breaks = typer.Typer(no_args_is_help=True, help="Plan breaks, or enter past ones.")
@@ -62,7 +65,6 @@ SUFFIXES = {
     "c": "carbs_g",
     "fi": "fibre_g",
 }
-NUTRIENTS = [name for name in Food.model_fields if name.endswith("_g")]
 METHODS = ("scale", "dexa", "eye", "skip")
 MOSTLY_GUESS = "This is still mostly a guess. It needs more days of data."
 NEEDS_TDEE = (
@@ -83,13 +85,22 @@ Date = Annotated[
 ]
 
 
-@app.callback()
+@app.callback(invoke_without_command=True)
 def main(
     ctx: typer.Context,
     data_dir: DataDir = DATA_DIR,
 ) -> None:
-    """Trend weight, TDEE and weekly targets worked out from your own data."""
+    """Trend weight, TDEE and weekly targets worked out from your own data.
+
+    With no command, this opens the app.
+    """
     ctx.obj = data_dir
+    if ctx.invoked_subcommand is None:
+        # Textual is slow to import, and no other command needs it.
+        from trendline.app import TrendlineApp
+
+        with input_errors(), Store(data_dir) as store:
+            TrendlineApp(store).run()
 
 
 @contextmanager
@@ -127,29 +138,6 @@ def read_values(
     if missing := next(unnamed, None):
         raise typer.BadParameter(f"{missing} is missing")
     return found
-
-
-def source(fat: BodyFat) -> str:
-    name = {"dexa": "DEXA", "eye": "estimate", "scale": "scale"}[fat.method]
-    return f"{name}, {fat.device}" if fat.device else name
-
-
-def describe(entry: Entry, profile: Profile) -> str:
-    match entry:
-        case WeighIn(weight_kg=float(kg)):
-            shown = round(kg / KG_PER[profile.weight_unit], 2)
-            return f"{shown:g} {profile.weight_unit}"
-        case BodyFat(low=float(low), high=float(high)):
-            shown = f"{low:g}" if low == high else f"{low:g}-{high:g}"
-            return f"{shown}% body fat ({source(entry)})"
-        case Food():
-            parts = [(entry.kcal, " kcal")]
-            for name in NUTRIENTS:
-                parts.append((getattr(entry, name), f"g {name.removesuffix('_g')}"))
-            return ", ".join(
-                f"{value:g}{unit}" for value, unit in parts if value is not None
-            )
-    return "measurements"
 
 
 def record(store: Store, profile: Profile, entries: list[Entry]) -> None:
@@ -291,9 +279,8 @@ def log_measurements(ctx: typer.Context, date: Date = None) -> None:
                 continue
             current = getattr(old, name, None)
             shown = "" if current is None else f"{current / CM_PER[unit]:.2f}"
-            label = name.removesuffix("_cm").replace("_", " ").capitalize()
             typed[name] = typer.prompt(
-                f"{label} ({unit})",
+                f"{label(name)} ({unit})",
                 default=shown,
                 show_default=bool(shown),
                 value_proc=lambda text, name=name, shown=shown: read(name, shown, text),
@@ -304,13 +291,6 @@ def log_measurements(ctx: typer.Context, date: Date = None) -> None:
         new = Measurements(date=day, **typed)
         store.save(new.onto(old) if old else new)
         typer.echo(f"Saved measurements for {day}")
-
-
-def centimetres(text: str) -> float:
-    for unit, cm in CM_PER.items():
-        if text.endswith(unit):
-            return number(text.removesuffix(unit)) * cm
-    raise typer.BadParameter("give height with its unit, such as 170cm or 67in")
 
 
 @log.command("remove")
@@ -344,7 +324,7 @@ def remove_entry(
         if chosen is None:
             typer.echo("Nothing removed.")
             return
-        store.remove(chosen)
+        store.save(removing=[chosen])
         typer.echo(f"Removed from {chosen.date}: {describe(chosen, profile)}")
 
 
@@ -359,22 +339,18 @@ def edit_profile(
     measurement_unit: LengthUnit | None = None,
     scale: Annotated[
         str | None,
-        typer.Option(help="Your scale and its mode. Change it when either changes."),
+        typer.Option(help=HELP["scale"]),
     ] = None,
     activity: Annotated[
         float | None,
-        typer.Option(
-            help="1.2 for mostly sitting, up to 1.9 for very active. Only for the starting TDEE."
-        ),
+        typer.Option(help=HELP["activity"]),
     ] = None,
     formula: Annotated[
         Formula | None,
-        typer.Option(
-            help="Which starting TDEE guess to use. Only matters for the first weeks."
-        ),
+        typer.Option(help=HELP["formula"]),
     ] = None,
     phase: Phase | None = None,
-    rate: Annotated[float | None, typer.Option(help="% of body weight a week.")] = None,
+    rate: Annotated[float | None, typer.Option(help=HELP["rate"])] = None,
     calorie_floor: float | None = None,
     goal_weight: Annotated[
         str | None, typer.Option(help="In your unit, or none.")
@@ -385,21 +361,15 @@ def edit_profile(
     ] = None,
     lean_loss: Annotated[
         str | None,
-        typer.Option(
-            help="% of weight lost or gained assumed to be lean, such as 15-25."
-        ),
+        typer.Option(help=HELP["lean_loss"]),
     ] = None,
     protein: Annotated[
         str | None,
-        typer.Option(help="Grams a day per kg of fat-free mass: 1.8 or 1.4-2.0."),
+        typer.Option(help=HELP["protein"]),
     ] = None,
     fat_floor: Annotated[
         float | None,
-        typer.Option(
-            help="The least fat a day, in grams per kg of fat-free mass. The usual "
-            "advice is partly about your body making its own sex hormones, so it can "
-            "be lower if yours come from medication."
-        ),
+        typer.Option(help=HELP["fat_floor"]),
     ] = None,
 ) -> None:
     """Show your settings, or change the ones you give."""
@@ -420,7 +390,7 @@ def edit_profile(
         }
         changes: dict[str, object] = {k: v for k, v in plain.items() if v is not None}
         parsed = {
-            "height_cm": (height, centimetres),
+            "height_cm": (height, lambda text: in_units(text, CM_PER)),
             "goal_weight_kg": (goal_weight, lambda text: number(text) * kg),
             "goal_bmi": (goal_bmi, number),
             "goal_body_fat": (goal_body_fat, percent_range),

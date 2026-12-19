@@ -5,8 +5,9 @@ from trendline.cli import app
 from trendline.store import Store
 
 
-@pytest.fixture
+@pytest.fixture(autouse=True)
 def data_dir(tmp_path, monkeypatch):
+    """Every test gets its own folder, so none can touch the real one."""
     path = tmp_path / "trendline"
     monkeypatch.setenv("TRENDLINE_DATA_DIR", str(path))
     return path

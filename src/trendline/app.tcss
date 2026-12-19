@@ -1,0 +1,93 @@
+Dialog, Confirm {
+    align: center middle;
+}
+
+.dialog, #problem, .buttons {
+    width: 78;
+    max-width: 100%;
+    padding: 0 1;
+    background: $surface;
+}
+
+.dialog {
+    height: 1fr;
+}
+
+.panels {
+    height: auto;
+    padding: 1 1 0 1;
+}
+
+DatePanel {
+    width: 1fr;
+    height: auto;
+}
+
+.field {
+    height: 1;
+}
+
+.field Label {
+    width: 20;
+}
+
+.field Input, .field Select {
+    width: 1fr;
+    margin: 0 1 0 0;
+}
+
+.field Input {
+    background: $boost;
+}
+
+/* Two dates side by side have less room for labels. */
+DatePanel:first-child:last-child .field Label {
+    width: 22;
+}
+
+DatePanel .field Label {
+    width: 16;
+}
+
+.help {
+    width: 1fr;
+    padding: 0 0 0 20;
+    color: $text-muted;
+}
+
+#problem {
+    color: $text-error;
+}
+
+.buttons {
+    height: 3;
+}
+
+.buttons Button {
+    margin: 0 1 0 0;
+}
+
+.question {
+    width: 60;
+    max-width: 100%;
+    height: auto;
+    padding: 1 2;
+    background: $surface;
+}
+
+.question Horizontal {
+    height: 3;
+    margin: 1 0 0 0;
+}
+
+.question Button {
+    margin: 0 1 0 0;
+}
+
+#empty {
+    padding: 1;
+}
+
+DataTable {
+    height: 1fr;
+}

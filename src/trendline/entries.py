@@ -64,6 +64,11 @@ class Entry(BaseModel):
         """What makes this the same entry as another: saving replaces a match."""
         return self.table, *(getattr(self, name) for name in self.keys)
 
+    @property
+    def empty(self) -> bool:
+        names = type(self).model_fields.keys() - set(self.keys)
+        return all(getattr(self, name) is None for name in names)
+
     def onto(self, existing: Self) -> Self:
         """The existing entry, with this one's values replacing its own."""
         return existing.model_copy(update=self.model_dump(exclude_none=True))

@@ -1,0 +1,500 @@
+"""The app: everything the commands can log, on screen."""
+
+import datetime as dt
+from collections.abc import Callable
+from dataclasses import dataclass
+from functools import partial
+from typing import ClassVar, get_args
+
+from rich.text import Text
+from textual.app import App, ComposeResult
+from textual.binding import BindingType
+from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.message import Message
+from textual.screen import ModalScreen, Screen
+from textual.widgets import Button, DataTable, Footer, Header, Input, Label, Select
+
+from trendline.describe import NUTRIENTS, describe, ends, label
+from trendline.entries import (
+    KINDS,
+    BodyFat,
+    Entry,
+    Food,
+    Measurements,
+    WeighIn,
+    explain,
+    number,
+    number_range,
+    percent_range,
+)
+from trendline.profile import (
+    CM_PER,
+    HELP,
+    KG_PER,
+    Formula,
+    LengthUnit,
+    Phase,
+    Profile,
+    WeightUnit,
+    in_units,
+)
+from trendline.store import Store
+
+DAY = dt.timedelta(days=1)
+SETTINGS = {
+    "weight_unit": "Weight unit",
+    "measurement_unit": "Measurement unit",
+    "height_cm": "Height",
+    "age": "Age",
+    "activity": "Activity",
+    "formula": "Formula",
+    "phase": "Phase",
+    "rate": "Rate",
+    "calorie_floor": "Calorie floor",
+    "goal_weight_kg": "Goal weight",
+    "goal_bmi": "Goal BMI",
+    "goal_body_fat": "Goal body fat %",
+    "lean_loss": "Lean share %",
+    "protein": "Protein",
+    "fat_floor": "Fat floor",
+    "scale": "Scale",
+}
+CHOICES = {
+    "weight_unit": get_args(WeightUnit),
+    "measurement_unit": get_args(LengthUnit),
+    "formula": get_args(Formula),
+    "phase": get_args(Phase),
+}
+
+
+def show_setting(profile: Profile, name: str) -> str:
+    match name, getattr(profile, name):
+        case _, None:
+            return ""
+        case "height_cm", cm:
+            unit = profile.measurement_unit
+            return f"{round(cm / CM_PER[unit], 2):g}{unit}"
+        case "goal_weight_kg", kg:
+            unit = profile.weight_unit
+            return f"{round(kg / KG_PER[unit], 2):g}{unit}"
+        case _, (low, high):
+            return ends(low, high)
+        case _, float(value):
+            return f"{value:g}"
+        case _, value:
+            return value
+
+
+def read_setting(name: str, text: str, weight_unit: str, length_unit: str) -> object:
+    match name:
+        case "height_cm":
+            return in_units(text, CM_PER, length_unit)
+        case "goal_weight_kg":
+            return in_units(text, KG_PER, weight_unit)
+        case "goal_body_fat" | "lean_loss":
+            return percent_range(text)
+        case "protein":
+            return number_range(text)
+        case "scale":
+            return text
+    return number(text)
+
+
+class Dialog(ModalScreen[bool]):
+    """Fields with buttons under them. It stays open until what's typed can be saved."""
+
+    BINDINGS: ClassVar[list[BindingType]] = [
+        ("ctrl+s", "save", "Save"),
+        ("escape", "cancel", "Cancel"),
+    ]
+
+    def save(self) -> None:
+        raise NotImplementedError
+
+    def saved(self) -> bool:
+        problem = ""
+        try:
+            self.save()
+        except ValueError as error:
+            problem = explain(error)
+        self.query_one("#problem", Label).update(problem)
+        return not problem
+
+    def action_save(self) -> None:
+        if self.saved():
+            self.dismiss(True)
+
+    def action_cancel(self) -> None:
+        self.dismiss(False)
+
+    async def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        await self.run_action(f"screen.{event.button.id}")
+
+
+class SettingsDialog(Dialog):
+    def __init__(self, store: Store) -> None:
+        super().__init__()
+        self.store = store
+        self.old = store.profile()
+
+    def compose(self) -> ComposeResult:
+        with VerticalScroll(classes="dialog"):
+            yield Label("Settings. Leave anything blank that you don't want to give.")
+            for name, title in SETTINGS.items():
+                value = show_setting(self.old, name)
+                with Horizontal(classes="field"):
+                    yield Label(title)
+                    if name in CHOICES:
+                        options = [(choice, choice) for choice in CHOICES[name]]
+                        yield Select(
+                            options,
+                            value=value or Select.NULL,
+                            allow_blank=not name.endswith("_unit"),
+                            id=name,
+                            compact=True,
+                        )
+                    else:
+                        yield Input(value, id=name, compact=True)
+                if name in HELP:
+                    yield Label(HELP[name], classes="help")
+        yield Label(id="problem", markup=False)
+        with Horizontal(classes="buttons"):
+            yield Button("Save ^S", id="save", variant="primary")
+            yield Button("Cancel Esc", id="cancel")
+
+    def save(self) -> None:
+        chosen = {name: self.query_one(f"#{name}", Select).value for name in CHOICES}
+        changes: dict[str, object] = {
+            name: None if value is Select.NULL else value
+            for name, value in chosen.items()
+        }
+        units = str(chosen["weight_unit"]), str(chosen["measurement_unit"])
+        for name in SETTINGS.keys() - CHOICES.keys():
+            text = self.query_one(f"#{name}", Input).value.strip()
+            if text == show_setting(self.old, name):
+                continue
+            blank = Profile.model_fields[name].default
+            changes[name] = read_setting(name, text, *units) if text else blank
+        self.store.save_profile(Profile.model_validate(self.old.model_dump() | changes))
+
+
+@dataclass(frozen=True)
+class Box:
+    """One field of a dialog, and the part of an entry it shows and changes."""
+
+    id: str
+    label: str
+    entry: Callable[..., Entry]
+    show: Callable[[Entry], str]
+    read: Callable[[str], dict[str, float | None]]
+
+
+def amount(title: str, name: str, entry: Callable[..., Entry], per: float = 1) -> Box:
+    def show(found: Entry) -> str:
+        value = getattr(found, name)
+        return "" if value is None else f"{round(value / per, 2):g}"
+
+    def read(text: str) -> dict[str, float | None]:
+        return {name: number(text) * per if text else None}
+
+    return Box(name.removesuffix("_kg").removesuffix("_cm"), title, entry, show, read)
+
+
+def body_fat(title: str, method: str, entry: Callable[..., Entry]) -> Box:
+    def show(found: Entry) -> str:
+        match found:
+            case BodyFat(low=float(low), high=float(high)):
+                return ends(low, high)
+        return ""
+
+    def read(text: str) -> dict[str, float | None]:
+        low, high = percent_range(text) if text else (None, None)
+        return {"low": low, "high": high}
+
+    return Box(f"fat_{method}", title, partial(entry, method), show, read)
+
+
+class DatePanel(Vertical):
+    """Fields that belong to one date. Changing the date loads what it has."""
+
+    @dataclass
+    class Moved(Message):
+        """Someone typed another date."""
+
+        panel: "DatePanel"
+        old: dt.date
+        new: dt.date
+
+    def __init__(
+        self, title: str, date_id: str, day: dt.date, boxes: list[Box], store: Store
+    ) -> None:
+        super().__init__()
+        self.title, self.date_id, self.day = title, date_id, day
+        self.boxes, self.store = boxes, store
+        self.loaded = dict.fromkeys((box.id for box in boxes), "")
+
+    def compose(self) -> ComposeResult:
+        with Horizontal(classes="field"):
+            yield Label(self.title)
+            yield Input(str(self.day), id=self.date_id, compact=True)
+        for box in self.boxes:
+            with Horizontal(classes="field"):
+                yield Label(box.label)
+                yield Input(id=box.id, compact=True)
+
+    def on_mount(self) -> None:
+        self.load(self.day)
+
+    def load(self, day: dt.date) -> bool:
+        """Show what a date has. With nothing there, keep what's been typed."""
+        try:
+            entries = [box.entry(date=day) for box in self.boxes]
+        except ValueError:
+            return False
+        shown = {}
+        for box, entry in zip(self.boxes, entries, strict=True):
+            found = self.store.find(entry)
+            shown[box.id] = box.show(found) if found else ""
+        for name, text in shown.items():
+            field = self.query_one(f"#{name}", Input)
+            if any(shown.values()) or field.value.strip() == self.loaded[name]:
+                field.value = text
+        self.day, self.loaded = day, shown
+        return True
+
+    def settle(self) -> None:
+        """What's on screen is saved now, so nothing counts as typed."""
+        for name in self.loaded:
+            self.loaded[name] = self.query_one(f"#{name}", Input).value.strip()
+
+    def move(self, day: dt.date) -> None:
+        if self.load(day):
+            self.query_one(f"#{self.date_id}", Input).value = str(day)
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        if event.input.id != self.date_id:
+            return
+        try:
+            day = dt.date.fromisoformat(event.value)
+        except ValueError:
+            return
+        old = self.day
+        if day != old and self.load(day):
+            self.post_message(self.Moved(self, old, day))
+
+    def changes(self) -> list[Entry]:
+        day = dt.date.fromisoformat(self.query_one(f"#{self.date_id}", Input).value)
+        changed: dict[tuple, Entry] = {}
+        for box in self.boxes:
+            blank = box.entry(date=day)
+            text = self.query_one(f"#{box.id}", Input).value.strip()
+            if text == self.loaded[box.id]:
+                continue
+            old = changed.get(blank.key) or self.store.find(blank) or blank
+            new = old.model_dump() | box.read(text)
+            changed[blank.key] = type(old).model_validate(new)
+        return list(changed.values())
+
+
+class EntriesDialog(Dialog):
+    BINDINGS: ClassVar[list[BindingType]] = [("ctrl+n", "save_next", "Save and next")]
+
+    def __init__(self, store: Store, *panels: DatePanel) -> None:
+        super().__init__()
+        self.store, self.panels = store, panels
+
+    def compose(self) -> ComposeResult:
+        with Horizontal(classes="dialog panels"):
+            yield from self.panels
+        yield Label(id="problem", markup=False)
+        with Horizontal(classes="buttons"):
+            yield Button("Save ^S", id="save", variant="primary")
+            yield Button("Save and next ^N", id="save_next")
+            yield Button("Cancel Esc", id="cancel")
+
+    def on_mount(self) -> None:
+        self.focus_first()
+
+    def focus_first(self) -> None:
+        self.query_one(f"#{self.panels[0].boxes[0].id}").focus()
+
+    def on_date_panel_moved(self, event: DatePanel.Moved) -> None:
+        """Food stays on the day before the weigh-in, unless it was moved away."""
+        first, *others = self.panels
+        for panel in others:
+            if event.panel is first and panel.day == event.old - DAY:
+                panel.move(event.new - DAY)
+
+    def save(self) -> None:
+        changed = [entry for panel in self.panels for entry in panel.changes()]
+        self.store.save(
+            *(entry for entry in changed if not entry.empty),
+            removing=[entry for entry in changed if entry.empty],
+        )
+
+    def action_save_next(self) -> None:
+        if not self.saved():
+            return
+        if self.panels[0].day >= dt.date.today():
+            self.dismiss(True)
+            return
+        for panel in self.panels:
+            panel.settle()
+            panel.move(panel.day + DAY)
+        self.focus_first()
+
+
+def daily_dialog(
+    store: Store, weighed: dt.date, eaten: dt.date, opened: Entry | None = None
+) -> EntriesDialog:
+    profile = store.profile()
+    unit = profile.weight_unit
+
+    def reading(method: str, date: dt.date) -> Entry:
+        """An opened reading keeps its own device. Any other uses today's settings."""
+        device = profile.scale if method == "scale" else ""
+        match opened:
+            case BodyFat(date=day, method=kind) if (day, kind) == (date, method):
+                device = opened.device
+        return BodyFat.model_validate(
+            {"date": date, "method": method, "device": device}
+        )
+
+    morning = [
+        amount(f"Weight ({unit})", "weight_kg", WeighIn, KG_PER[unit]),
+        body_fat("Scale fat %", "scale", reading),
+        body_fat("DEXA fat %", "dexa", reading),
+        body_fat("Estimated fat %", "eye", reading),
+    ]
+    intake = [amount("Calories", "kcal", Food)]
+    intake += [amount(f"{label(name)} (g)", name, Food) for name in NUTRIENTS]
+    return EntriesDialog(
+        store,
+        DatePanel("Weighed on", "weighed", weighed, morning, store),
+        DatePanel("Eaten on", "eaten", eaten, intake, store),
+    )
+
+
+def measurements_dialog(store: Store, day: dt.date) -> EntriesDialog:
+    unit = store.profile().measurement_unit
+
+    names = [name for name in Measurements.model_fields if name.endswith("_cm")]
+    boxes = [
+        amount(f"{label(name)} ({unit})", name, Measurements, CM_PER[unit])
+        for name in names
+    ]
+    return EntriesDialog(store, DatePanel("Measured on", "measured", day, boxes, store))
+
+
+class Confirm(ModalScreen[bool]):
+    BINDINGS: ClassVar[list[BindingType]] = [
+        ("y", "dismiss(True)", "Yes"),
+        ("n,escape", "dismiss(False)", "No"),
+    ]
+
+    def __init__(self, question: str) -> None:
+        super().__init__()
+        self.question = question
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="question"):
+            yield Label(self.question, markup=False)
+            with Horizontal():
+                yield Button("No (n)", id="no")
+                yield Button("Yes (y)", id="yes", variant="error")
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        self.dismiss(event.button.id == "yes")
+
+
+class Home(Screen[None]):
+    """Everything logged, newest first."""
+
+    BINDINGS: ClassVar[list[BindingType]] = [
+        ("l", "log_day", "Log a day"),
+        ("m", "measure", "Measurements"),
+        ("s", "settings", "Settings"),
+        ("d,delete", "remove", "Remove"),
+        ("q", "app.quit", "Quit"),
+    ]
+
+    def __init__(self, store: Store) -> None:
+        super().__init__()
+        self.store = store
+        self.entries: list[Entry] = []
+
+    def compose(self) -> ComposeResult:
+        yield Header()
+        yield DataTable(cursor_type="row")
+        yield Label("Nothing logged yet. Press L to log a day.", id="empty")
+        yield Footer()
+
+    def on_mount(self) -> None:
+        self.sub_title = "Enter edits a day"
+        self.query_one(DataTable).add_columns("Date", "Logged")
+        self.reload()
+        if self.store.is_new():
+            self.action_settings()
+
+    def reload(self, *_: object) -> None:
+        found = [entry for kind in KINDS for entry in self.store.all(kind)]
+        self.entries = sorted(found, key=lambda entry: entry.date, reverse=True)
+        profile = self.store.profile()
+        table = self.query_one(DataTable)
+        row = table.cursor_row
+        table.clear()
+        for entry in self.entries:
+            table.add_row(str(entry.date), Text(describe(entry, profile)))
+        table.move_cursor(row=row)
+        self.query_one("#empty").display = not self.entries
+
+    def action_log_day(self) -> None:
+        today = dt.date.today()
+        self.app.push_screen(daily_dialog(self.store, today, today - DAY), self.reload)
+
+    def action_measure(self) -> None:
+        dialog = measurements_dialog(self.store, dt.date.today())
+        self.app.push_screen(dialog, self.reload)
+
+    def action_settings(self) -> None:
+        self.app.push_screen(SettingsDialog(self.store), self.reload)
+
+    def action_remove(self) -> None:
+        if not self.entries:
+            return
+        entry = self.entries[self.query_one(DataTable).cursor_row]
+        shown = describe(entry, self.store.profile())
+
+        def remove(sure: bool | None) -> None:
+            if sure:
+                self.store.save(removing=[entry])
+                self.reload()
+
+        self.app.push_screen(Confirm(f"Remove {shown} from {entry.date}?"), remove)
+
+    def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
+        entry = self.entries[event.cursor_row]
+        if isinstance(entry, Measurements):
+            dialog = measurements_dialog(self.store, entry.date)
+            self.app.push_screen(dialog, self.reload)
+            return
+        weighed = eaten = entry.date
+        if isinstance(entry, Food):
+            weighed = min(entry.date + DAY, dt.date.today())
+        else:
+            eaten = entry.date - DAY
+        dialog = daily_dialog(self.store, weighed, eaten, entry)
+        self.app.push_screen(dialog, self.reload)
+
+
+class TrendlineApp(App[None]):
+    TITLE = "trendline"
+    CSS_PATH = "app.tcss"
+
+    def __init__(self, store: Store) -> None:
+        super().__init__()
+        self.store = store
+
+    def on_mount(self) -> None:
+        self.push_screen(Home(self.store))

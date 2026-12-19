@@ -1,5 +1,6 @@
 import datetime as dt
 import sqlite3
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Self
 
@@ -67,6 +68,10 @@ class Store:
     def profile(self) -> Profile:
         row = self._db.execute("SELECT settings FROM profile").fetchone()
         return Profile.model_validate_json(row["settings"]) if row else Profile()
+
+    def is_new(self) -> bool:
+        """Nobody has saved any settings yet."""
+        return self._db.execute("SELECT 1 FROM profile").fetchone() is None
 
     def save_profile(self, profile: Profile) -> None:
         with self._db:
@@ -148,16 +153,14 @@ class Store:
                     "INSERT INTO changed_day VALUES (?, ?)", [str(day), name]
                 )
 
-    def remove(self, entry: Entry) -> None:
+    def save(self, *entries: Entry, removing: Iterable[Entry] = ()) -> None:
+        """Make all of the changes or none. Saving overwrites any match."""
         with self._db:
-            self._db.execute(
-                f"DELETE FROM {entry.table} WHERE {_same(entry)}",
-                entry.model_dump(mode="json"),
-            )
-
-    def save(self, *entries: Entry) -> None:
-        """Save all of the entries or none, overwriting any they match."""
-        with self._db:
+            for entry in removing:
+                self._db.execute(
+                    f"DELETE FROM {entry.table} WHERE {_same(entry)}",
+                    entry.model_dump(mode="json"),
+                )
             for entry in entries:
                 row = entry.model_dump(mode="json")
                 self._db.execute(

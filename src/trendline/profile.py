@@ -2,7 +2,7 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
-from trendline.entries import Amount, Length, Percent, Weight
+from trendline.entries import Amount, Length, Percent, Weight, number
 
 WeightUnit = Literal["kg", "lb"]
 LengthUnit = Literal["cm", "in"]
@@ -13,6 +13,29 @@ Phase = Literal["cutting", "maintenance", "bulking"]
 WEEKDAYS: tuple[Weekday, ...] = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 KG_PER = {"kg": 1.0, "lb": 0.45359237}
 CM_PER = {"cm": 1.0, "in": 2.54}
+
+HELP = {
+    "scale": "Your scale and its mode. Change it when either changes.",
+    "activity": "1.2 for mostly sitting, up to 1.9 for very active. Only for the "
+    "starting TDEE.",
+    "formula": "Which starting TDEE guess to use. Only matters for the first weeks.",
+    "rate": "% of body weight a week.",
+    "lean_loss": "% of weight lost or gained assumed to be lean, such as 15-25.",
+    "protein": "Grams a day per kg of fat-free mass: 1.8 or 1.4-2.0.",
+    "fat_floor": "The least fat a day, in grams per kg of fat-free mass. The usual "
+    "advice is partly about your body making its own sex hormones, so it can be lower "
+    "if yours come from medication.",
+}
+
+
+def in_units(text: str, sizes: dict[str, float], default: str | None = None) -> float:
+    """'170cm' or '67in' in the first unit's terms. No unit means the default one."""
+    for unit, size in sizes.items():
+        if text.endswith(unit):
+            return number(text.removesuffix(unit)) * size
+    if default is None:
+        raise ValueError(f"give the unit too: {' or '.join(sizes)}")
+    return number(text) * sizes[default]
 
 
 def _ordered(span: tuple[float, float]) -> tuple[float, float]:
