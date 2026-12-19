@@ -144,7 +144,7 @@ def in_inches(**lengths):
 
 def accept(store, day):
     """Take the targets that were on offer on a day."""
-    week = this_week(store, day).offer
+    week = this_week(store.read(), day).offer
     assert week
     store.save_target(week)
 

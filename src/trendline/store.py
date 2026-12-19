@@ -7,8 +7,9 @@ from typing import Self
 
 from pydantic import TypeAdapter
 
-from trendline.entries import KINDS, Entry, Food, WeighIn
+from trendline.entries import KINDS, BodyFat, Entry, Food, Measurements, WeighIn
 from trendline.profile import Profile
+from trendline.records import Records
 from trendline.targets import Break, Week
 
 # Append only: a database remembers how many of these it has already run.
@@ -80,6 +81,18 @@ class Store:
     def __exit__(self, *_: object) -> None:
         self._db.close()
 
+    def read(self) -> Records:
+        return Records(
+            profile=self.profile(),
+            weigh_ins=self.all(WeighIn),
+            body_fat=self.all(BodyFat),
+            food=self.all(Food),
+            measurements=self.all(Measurements),
+            given=self.targets(),
+            changed=self.changed_days(),
+            breaks=self.breaks(),
+        )
+
     def profile(self) -> Profile:
         row = self._db.execute("SELECT settings FROM profile").fetchone()
         return Profile.model_validate_json(row["settings"]) if row else Profile()
@@ -111,21 +124,6 @@ class Store:
     def all[E: Entry](self, kind: type[E]) -> list[E]:
         rows = self._db.execute(f"SELECT * FROM {kind.table} ORDER BY date")
         return [kind.model_validate(dict(row)) for row in rows]
-
-    def first_day(self, otherwise: dt.date) -> dt.date:
-        """The first date with anything logged, if there is one."""
-        tables = " UNION ALL ".join(f"SELECT date FROM {kind.table}" for kind in KINDS)
-        (first,) = self._db.execute(f"SELECT min(date) FROM ({tables})").fetchone()
-        return dt.date.fromisoformat(first) if first else otherwise
-
-    def weights(self) -> dict[dt.date, float]:
-        """Every weigh-in in kg, by date."""
-        found = self.all(WeighIn)
-        return {day.date: day.weight_kg for day in found if day.weight_kg is not None}
-
-    def calories(self) -> dict[dt.date, float]:
-        found = self.all(Food)
-        return {day.date: day.kcal for day in found if day.kcal is not None}
 
     def targets(self) -> dict[dt.date, Week]:
         """What was given for each week, by the week's first day."""

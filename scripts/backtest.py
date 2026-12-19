@@ -86,7 +86,8 @@ def judge(
 
 def main(folder: Path) -> None:
     with Store(folder) as store:
-        weights, calories = store.weights(), store.calories()
+        records = store.read()
+    weights, calories = records.weights, records.calories
     split = min(calories) + (max(calories) - min(calories)) / 2
     tuning = (
         {day: kg for day, kg in weights.items() if day < split},

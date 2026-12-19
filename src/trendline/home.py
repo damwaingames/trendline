@@ -179,13 +179,11 @@ class Home(Page):
                 yield Grid()
 
     async def on_screen_resume(self) -> None:
-        await self.show_chosen()
-        self.reload()
+        await self.reload()
 
-    async def show_chosen(self) -> None:
+    async def show_chosen(self, names: tuple[str, ...]) -> None:
         """Show the chosen widgets, if they aren't the ones on screen."""
-        names, shown = self.store.profile().widgets, [*self.query(Tile)]
-        if names == tuple(tile.id for tile in shown):
+        if names == tuple(tile.id for tile in self.query(Tile)):
             return
         grid, rows = self.query_one(Grid), ceil((len(names) - 1) / self.ACROSS)
         with self.app.batch_update():
@@ -195,11 +193,12 @@ class Home(Page):
             await grid.mount(*(Tile(id=name) for name in names))
         self.query(Tile).first().focus()
 
-    def reload(self) -> None:
-        today = dt.date.today()
-        found = this_week(self.store, today)
-        self.offer, self.sections = found.offer, read_report(self.store, found, today)
-        stats = read_stats(self.store, found, today, self.days)
+    async def reload(self) -> None:
+        records, today = self.store.read(), dt.date.today()
+        await self.show_chosen(records.profile.widgets)
+        found = this_week(records, today)
+        self.offer, self.sections = found.offer, read_report(found)
+        stats = read_stats(found, self.days)
         for tile in self.query(Tile):
             tile.stat = stats[tile.id or ""]
         self.query_one("#hint", Label).update(
@@ -220,9 +219,9 @@ class Home(Page):
         chosen = next(tile.id for tile in self.query(Tile) if tile.has_focus)
         await open_chart(self.app, chosen or "")
 
-    def action_days(self) -> None:
+    async def action_days(self) -> None:
         self.days = {7: 14, 14: 28, 28: 7}[self.days]
-        self.reload()
+        await self.reload()
 
     def action_widgets(self) -> None:
         self.app.push_screen(WidgetsDialog(self.store))
@@ -231,8 +230,8 @@ class Home(Page):
         panel = self.query_one("#report")
         panel.scroll_relative(y=pages * panel.size.height, animate=False)
 
-    def action_accept(self) -> None:
+    async def action_accept(self) -> None:
         if self.offer:
             week = self.offer
             self.store.save_target(week)
-            self.reload()
+            await self.reload()

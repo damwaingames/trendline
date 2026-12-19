@@ -302,22 +302,23 @@ class Body(Page):
         self.reload()
 
     def reload(self) -> None:
-        history, _ = read_trend(self.store)
-        report = scale_report(self.store.profile(), history, self.store.all(BodyFat))
+        records = self.store.read()
+        history, _ = read_trend(records)
+        report = scale_report(records.profile, history, records.body_fat)
         self.query_one("#scales Label", Label).update(report)
         green, red = (
             Style(color=Color.parse(self.app.theme_variables[name]).rich_color)
             for name in ("text-success", "text-error")
         )
-        phase = phase_on(self.store, dt.date.today())[0].phase
+        phase = phase_on(records, dt.date.today())[0].phase
         colours = {"cutting": (red, green), "bulking": (green, red)}
         rise, fall = colours.get(phase or "", (Style(), Style()))
         rows = [
             (name, TITLES[name], *cells(measured, rise, fall))
-            for name, measured in read_measured(self.store, history).items()
+            for name, measured in read_measured(records, history).items()
         ]
-        if self.store.profile().sizes:
-            taken = self.store.all(Measurements)
+        if records.profile.sizes:
+            taken = records.measurements
             dress = size_cells(dress_size, taken, "Needs chest, waist, hip.")
             bra = size_cells(bra_size, taken, "Needs chest, underbust.")
             place = [name for name, *_ in rows].index(LENGTHS[0])
