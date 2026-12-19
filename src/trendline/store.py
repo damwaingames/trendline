@@ -1,8 +1,9 @@
+import datetime as dt
 import sqlite3
 from pathlib import Path
 from typing import Self
 
-from trendline.entries import Entry
+from trendline.entries import Entry, Food, WeighIn
 from trendline.profile import Profile
 
 # Append only: a database remembers how many of these it has already run.
@@ -76,6 +77,15 @@ class Store:
     def all[E: Entry](self, kind: type[E]) -> list[E]:
         rows = self._db.execute(f"SELECT * FROM {kind.table} ORDER BY date")
         return [kind.model_validate(dict(row)) for row in rows]
+
+    def weights(self) -> dict[dt.date, float]:
+        """Every weigh-in in kg, by date."""
+        found = self.all(WeighIn)
+        return {day.date: day.weight_kg for day in found if day.weight_kg is not None}
+
+    def calories(self) -> dict[dt.date, float]:
+        found = self.all(Food)
+        return {day.date: day.kcal for day in found if day.kcal is not None}
 
     def save(self, *entries: Entry) -> None:
         """Save all of the entries or none, overwriting any they match."""

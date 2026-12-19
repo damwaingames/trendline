@@ -1,0 +1,92 @@
+import re
+from datetime import date, timedelta
+
+import pytest
+from factories import person
+
+from trendline.entries import Food, WeighIn
+from trendline.model import estimates
+from trendline.store import Store
+
+
+def tdee_shown(result):
+    line = next(line for line in result.output.splitlines() if "TDEE" in line)
+    return [int(number) for number in re.findall(r"-?\d+", line)]
+
+
+def test_trend_finds_the_tdee_behind_steady_weight_loss(run, data_dir):
+    with Store(data_dir) as store:
+        for day in range(60):
+            on = date(2026, 1, 1) + timedelta(days=day)
+            lost = day * (2500 - 2000) / 7700
+            store.save(WeighIn(date=on, weight_kg=90 - lost), Food(date=on, kcal=2000))
+    result = run("trend")
+
+    assert result.exit_code == 0, result.output
+    _, low, high = tdee_shown(result)
+    assert low <= 2500 <= high
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param({"missed": 0.15}, id="missed days"),
+        pytest.param({"swing": 2}, id="water arriving"),
+        pytest.param({"swing": -2}, id="water leaving"),
+        pytest.param({"rest": True}, id="two-week break"),
+        pytest.param({"falls": 2.5}, id="TDEE falling during a cut"),
+        pytest.param({"food_from": 60}, id="weighed long before logging food"),
+        pytest.param(
+            {"food_from": 60, "under": 1000}, id="losing fast before logging food"
+        ),
+    ],
+)
+def test_range_contains_the_true_tdee(case):
+    hits = 0
+    for seed in range(20):
+        low, high = estimates(*person(seed, tdee=2500, **case))[-1].tdee_range
+        hits += low <= 2500 <= high
+        assert high - low < 800
+    assert hits >= 17
+
+
+def test_trend_weight_keeps_up_when_no_food_is_logged():
+    start = date(2026, 1, 1)
+    weights = {start + timedelta(days=day): 90 - day / 10 for day in range(90)}
+
+    assert estimates(weights, {})[-1].weight_kg == pytest.approx(81.1, abs=1)
+
+
+def test_a_new_user_starts_from_the_formula(run):
+    run("profile", "--height", "170cm", "--age", "40", "--activity", "1.5")
+    run("profile", "--formula", "midway")
+    run("log", "weight", "80")
+    result = run("trend")
+
+    assert result.exit_code == 0, result.output
+    assert tdee_shown(result)[0] == 2377
+
+
+def test_trend_with_too_little_to_go_on_says_what_to_do(run):
+    nothing = run("trend")
+    assert nothing.exit_code == 1, nothing.output
+
+    run("log", "weight", "80")
+    weight_only = run("trend")
+    assert weight_only.exit_code == 0, weight_only.output
+    assert "80" in weight_only.output
+    assert tdee_shown(weight_only) == []
+
+    run("log", "food", "1500")
+    tdee, low, high = tdee_shown(run("trend"))
+    assert 0 <= low < tdee < high
+
+
+def test_scale_body_fat_changes_nothing(run):
+    run("log", "all", "80", "2000", "--date", "2026-01-01")
+    run("log", "all", "79.5", "2000", "--date", "2026-01-02")
+    before = run("trend")
+    run("log", "weight", "79.5", "35%", "--date", "2026-01-02", answers="y\n")
+
+    assert before.exit_code == 0, before.output
+    assert run("trend").output == before.output

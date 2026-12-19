@@ -19,6 +19,7 @@ from trendline.entries import (
     percent_range,
 )
 from trendline.files import FileProblem, Unsourced
+from trendline.model import estimates, formula_tdee
 from trendline.profile import (
     CM_PER,
     KG_PER,
@@ -375,6 +376,33 @@ def ask_sources(readings: list[Unsourced], scale: str) -> list[BodyFat]:
             ]
         readings = [reading for reading in readings if reading.date > end]
     return sourced
+
+
+@app.command("trend")
+def show_trend(ctx: typer.Context) -> None:
+    """Your trend weight and TDEE, from your own weigh-ins and calories."""
+    with input_errors(), Store(ctx.obj) as store:
+        weights, calories = store.weights(), store.calories()
+        if not weights:
+            typer.echo("Log a weight first, with trendline log weight.", err=True)
+            raise typer.Exit(1)
+        profile = store.profile()
+        unit = profile.weight_unit
+        guess = formula_tdee(profile, weights[min(weights)])
+        now = estimates(weights, calories, guess)[-1]
+        typer.echo(
+            f"Trend weight on {now.date}: {now.weight_kg / KG_PER[unit]:.1f} {unit}"
+        )
+        if guess is None and not calories:
+            typer.echo(
+                "For a TDEE, log some calories. For a starting guess, use trendline "
+                "profile to set your height, age, activity and formula."
+            )
+            return
+        low, high = now.tdee_range
+        typer.echo(f"TDEE: {now.tdee:.0f} kcal ({low:.0f} to {high:.0f})")
+        if now.mostly_guess:
+            typer.echo("This is still mostly a guess. It needs more days of data.")
 
 
 @app.command("import")

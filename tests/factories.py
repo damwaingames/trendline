@@ -1,4 +1,5 @@
-from datetime import datetime
+import random
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from openpyxl import Workbook
@@ -37,3 +38,38 @@ def macrofactor(path: Path, weights: list[list], food: list[list]) -> Path:
             "Expenditure": [["Date", "Expenditure"], [day(1), 5555]],
         },
     )
+
+
+def person(
+    seed: int,
+    tdee: float,
+    missed: float = 0,
+    swing: float = 0,
+    rest: bool = False,
+    food_from: int = 0,
+    falls: float = 0,
+    under: float = 500,
+) -> tuple[dict[date, float], dict[date, float]]:
+    """120 days of someone eating `under` kcal below a TDEE we know.
+
+    `tdee` is what it is on the last day, after falling by `falls` a day.
+    `swing` is kg of water that arrives over the last week. `rest` is a two-week
+    break eating at TDEE, which brings 1.5 kg of water that then drains away.
+    """
+    chance = random.Random(seed)
+    kg = 90.0
+    weights, calories = {}, {}
+    for number in range(120):
+        on = date(2026, 1, 1) + timedelta(days=number)
+        burned = tdee + falls * (119 - number)
+        resting = rest and 90 <= number < 104
+        kcal = chance.gauss(burned if resting else burned - under, 250)
+        water = swing * max(0, number - 112) / 7 + 1.5 * resting
+        if rest and 104 <= number < 111:
+            water = 1.5 * (111 - number) / 7
+        if chance.random() >= missed:
+            weights[on] = kg + water + chance.gauss(0, 0.7)
+        if chance.random() >= missed and number >= food_from:
+            calories[on] = kcal
+        kg += (kcal - burned) / 7700
+    return weights, calories

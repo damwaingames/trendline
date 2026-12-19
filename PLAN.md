@@ -27,7 +27,7 @@ A terminal app that turns raw weigh-ins and daily food totals into a trend weigh
 - `log weight 90.1 30%`: today, body fat optional.
 - `log food 2400 180p 70f 250c 35fi`: yesterday, macros and fibre in any order, all optional.
 - `log all 90.1 30% 2400 180p 70f 250c`: weight and body fat today, food yesterday. The first plain number is weight, the second calories. The rest go in any order.
-- `log measurements`: prompts for each. `targets`: works out the week.
+- `log measurements`: prompts for each. `trend`: trend weight and TDEE with its range. `targets`: works out the week.
 - `log` commands take `--date` and ask before replacing an entry. For `log all` it is the morning's date, and food goes on the day before.
 - Keep calories as entered, even when the macros don't add up to them.
 
@@ -39,7 +39,8 @@ A terminal app that turns raw weigh-ins and daily food totals into a trend weigh
 **TDEE**
 - Worked out from intake and weight only, with a range. No manual override.
 - Method: a Kalman filter over three values: true weight, temporary water, and TDEE. Daily: weight += (intake - TDEE) / 7700; water fades by a factor; TDEE drifts slowly. A weigh-in measures weight + water + noise.
-- Starting settings, guesses to tune in step 3: water fade 0.93 a day and spread 1.0 kg, weigh-in noise 0.5 kg, TDEE drift 15 kcal a day, starting uncertainty 500 kcal.
+- Settings: water fade 0.93 a day and spread 1.0 kg, weigh-in noise 0.5 kg, TDEE drift 15 kcal a day, starting uncertainty 500 kcal. Drift stays at 15 because, with less, the range misses the truth for made-up people whose TDEE changes.
+- A missed food day counts as the recent average, with less certainty. With no food logged in the last four weeks, weight says nothing about TDEE.
 - New users start from a standard formula, labelled as a guess. Their data takes over.
 - Other apps' trend and TDEE are for comparison only, never inputs. MacroFactor's trend can include the goal rate, and it revises past values.
 
@@ -64,7 +65,7 @@ A terminal app that turns raw weigh-ins and daily food totals into a trend weigh
   Check: in an empty data folder, log each kind of entry and read it back on the right dates. A second entry for a date asks first.
 - [x] **2. Import and export.** MacroFactor export, the CSV template, the existing tracker spreadsheet's measurements, and CSV export.
   Check: import made-up files in each format, including body fat from two sources split by date. Export, import into an empty database and get the same entries. Locally, import `data/` and compare row counts and the first and last rows.
-- [ ] **3. Trend and TDEE.** The model, the formula start, and a backtest script that compares it with an 84-day regression.
+- [x] **3. Trend and TDEE.** The model, the formula start, and a backtest script that compares it with an 84-day regression.
   Check: on made-up data with a known TDEE, the range contains it, including with missed days, a water swing and a two-week break. Changing scale body fat changes nothing. Run the backtest on `data/` locally, and report if the regression does better.
 - [ ] **4. Goals, phases and weekly targets.** The `targets` command and break planning.
   Check: hand-worked examples for each phase, a protein value and a protein range, a low fat floor, FFM from a DEXA, from an estimate and with neither, the calorie floor, the weekly cap, a week with higher days, one where the extras hit the floor, a break starting and ending, weeks 12 and 16 counted from a past break, and each goal type.
