@@ -23,9 +23,9 @@ A terminal app that turns raw weigh-ins and daily food totals into a trend weigh
 
 **Logging**
 - Everything can be logged in the app. The CLI is a shortcut.
-- Daily dialog: weight with its date (today), food with its own date (yesterday), any field blank. Measurements dialog: 13 fields and a date. "Save and next" moves on a day. Picking a date with data loads it for editing.
+- Daily dialog: weight with its date (today), food and fibre with their own date (yesterday), any field blank. Measurements dialog: 13 fields and a date. "Save and next" moves on a day. Picking a date with data loads it for editing.
 - `log weight 90.1 30%`: today, body fat optional.
-- `log food 2400 180p 70f 250c`: yesterday, macros in any order.
+- `log food 2400 180p 70f 250c 35fi`: yesterday, macros and fibre in any order, all optional.
 - `log all 90.1 30% 2400 180p 70f 250c`: weight and body fat today, food yesterday. The first plain number is weight, the second calories. The rest go in any order.
 - `log measurements`: prompts for each. `targets`: works out the week.
 - `log` commands take `--date` and ask before replacing an entry. For `log all` it is the morning's date, and food goes on the day before.

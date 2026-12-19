@@ -24,6 +24,7 @@ MIGRATIONS = [
         left_thigh_cm REAL, right_thigh_cm REAL, left_calf_cm REAL, right_calf_cm REAL
     ) STRICT;
     """,
+    "ALTER TABLE food ADD COLUMN fibre_g REAL;",
 ]
 
 

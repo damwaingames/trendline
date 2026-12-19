@@ -94,6 +94,7 @@ class Food(Entry):
     protein_g: Amount | None = None
     fat_g: Amount | None = None
     carbs_g: Amount | None = None
+    fibre_g: Amount | None = None
 
 
 class Measurements(Entry):

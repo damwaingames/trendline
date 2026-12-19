@@ -29,8 +29,10 @@ AMOUNTS = [name for kind in DAILY for name in kind.model_fields if name != "date
 COLUMNS = ["date", *AMOUNTS, *BODY_FAT]
 
 # The only sheets read from a spreadsheet. Others repeat these or are calculated.
-SHEETS = ("Calories & Macros", "Scale Weight", "Measurements")
-ALIASES = {"calories_kcal": "kcal", "fat_percent": "body_fat"}
+# Micronutrients has dozens of columns, so the ones not stored here are skipped.
+SHEETS = ("Calories & Macros", "Micronutrients", "Scale Weight", "Measurements")
+MIXED_SHEET = "Micronutrients"
+ALIASES = {"calories_kcal": "kcal", "fiber_g": "fibre_g", "fat_percent": "body_fat"}
 CALCULATED = {
     "waist_to_hip_ratio",
     "waist_to_height_ratio",
@@ -62,10 +64,11 @@ class Column(NamedTuple):
 
 
 def read(path: Path) -> tuple[list[Entry], list[Unsourced]]:
-    found: dict[tuple, Entry | Unsourced] = {}
-    for where, header, rows in _tables(path):
+    entries: dict[tuple, Entry] = {}
+    unsourced: list[Unsourced] = []
+    for where, header, rows, skip_unknown in _tables(path):
         try:
-            columns = [_column(str(title or "")) for title in header]
+            columns = [_column(str(title or ""), skip_unknown) for title in header]
             names = [column.name for column in columns if column and column.name]
             if "date" not in names:
                 raise ValueError("there's no date column")
@@ -73,36 +76,42 @@ def read(path: Path) -> tuple[list[Entry], list[Unsourced]]:
                 raise ValueError("two columns are for the same thing")
         except ValueError as error:
             raise FileProblem(f"{where}: {error}") from None
+        seen = set()
         for line, row in enumerate(rows, 2):
             try:
                 for item in _entries(columns, row):
                     key = item.key if isinstance(item, Entry) else (item.date,)
-                    if key in found:
+                    if key in seen:
                         raise ValueError(f"{item.date} is already in this file")
-                    found[key] = item
+                    seen.add(key)
+                    if isinstance(item, Unsourced):
+                        unsourced.append(item)
+                    else:
+                        other = entries.get(key, item)
+                        if item.onto(other) != other.onto(item):
+                            raise ValueError(f"another sheet differs for {item.date}")
+                        entries[key] = item.onto(other)
             except ValueError as error:
                 raise FileProblem(f"{where}, row {line}: {explain(error)}") from None
-    entries = [item for item in found.values() if isinstance(item, Entry)]
-    unsourced = [item for item in found.values() if isinstance(item, Unsourced)]
-    return entries, sorted(unsourced)
+    return list(entries.values()), sorted(unsourced)
 
 
-def _tables(path: Path) -> Iterator[tuple[str, list, Iterable]]:
-    """Each table in the file: what to call it, its header and its rows."""
+def _tables(path: Path) -> Iterator[tuple[str, list, Iterable, bool]]:
+    """Each table: its name, header and rows, and whether to skip unknown columns."""
     if path.suffix.lower() == ".csv":
         try:
             with path.open(newline="", encoding="utf-8-sig") as file:
                 rows = list(csv.reader(file))
         except (UnicodeDecodeError, csv.Error):
             raise FileProblem(f"{path.name} isn't a CSV file in UTF-8") from None
-        tables = {path.name: rows}
+        tables = {"": rows}
     elif path.suffix.lower() == ".xlsx":
         try:
             book = load_workbook(path, data_only=True)
         except (BadZipFile, InvalidFileException, KeyError):
             raise FileProblem(f"{path.name} isn't a spreadsheet I can read") from None
         tables = {
-            f"{path.name}, {title}": list(book[title].values)
+            title: list(book[title].values)
             for title in SHEETS
             if title in book.sheetnames
         }
@@ -112,13 +121,14 @@ def _tables(path: Path) -> Iterator[tuple[str, list, Iterable]]:
             )
     else:
         raise FileProblem(f"{path.name} isn't a .csv or .xlsx file")
-    for where, rows in tables.items():
+    for title, rows in tables.items():
+        where = f"{path.name}, {title}" if title else path.name
         if not rows:
             raise FileProblem(f"{where} is empty")
-        yield where, list(rows[0]), rows[1:]
+        yield where, list(rows[0]), rows[1:], title == MIXED_SHEET
 
 
-def _column(title: str) -> Column | None:
+def _column(title: str, skip_unknown: bool) -> Column | None:
     """What a header such as 'Left Calf (in)' or 'left_calf_cm' holds."""
     name = re.sub(r"[^a-z0-9]+", "_", title.lower()).strip("_")
     name = ALIASES.get(name, name)
@@ -131,6 +141,8 @@ def _column(title: str) -> Column | None:
         metric, factor = UNITS[unit]
         if f"{stem}_{metric}" in COLUMNS:
             return Column(f"{stem}_{metric}", factor)
+    if skip_unknown:
+        return None
     raise ValueError(f"I don't know the column {title!r}")
 
 

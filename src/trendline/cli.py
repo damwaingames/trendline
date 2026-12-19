@@ -34,8 +34,14 @@ app = typer.Typer(no_args_is_help=True)
 log = typer.Typer(no_args_is_help=True, help="Log a day's numbers.")
 app.add_typer(log, name="log")
 
-SUFFIXES = {"%": "body_fat", "p": "protein_g", "f": "fat_g", "c": "carbs_g"}
-MACROS = ("protein_g", "fat_g", "carbs_g")
+SUFFIXES = {
+    "%": "body_fat",
+    "p": "protein_g",
+    "f": "fat_g",
+    "c": "carbs_g",
+    "fi": "fibre_g",
+}
+NUTRIENTS = [name for name in Food.model_fields if name.endswith("_g")]
 METHODS = ("scale", "dexa", "eye", "skip")
 
 DATA_DIR = platformdirs.user_data_path("trendline", appauthor=False)
@@ -79,7 +85,8 @@ def read_values(
     found: dict[str, float] = {}
     unnamed = iter(plain)
     for value in values:
-        name = SUFFIXES.get(value[-1:].lower())
+        suffix = next((end for end in SUFFIXES if value.lower().endswith(end)), "")
+        name = SUFFIXES.get(suffix)
         if name is None:
             name = next(unnamed, None)
             if name is None:
@@ -87,7 +94,7 @@ def read_values(
         elif name not in optional:
             raise typer.BadParameter(f"{value!r} doesn't belong in this command")
         else:
-            value = value[:-1]
+            value = value[: -len(suffix)]
         if name in found:
             raise typer.BadParameter(f"{name} is given twice")
         found[name] = number(value)
@@ -104,8 +111,9 @@ def describe(entry: Entry, profile: Profile) -> str:
         case BodyFat(low=float(low)):
             return f"{low:g}% body fat"
         case Food():
-            parts = [(entry.kcal, " kcal"), (entry.protein_g, "g protein")]
-            parts += [(entry.fat_g, "g fat"), (entry.carbs_g, "g carbs")]
+            parts = [(entry.kcal, " kcal")]
+            for name in NUTRIENTS:
+                parts.append((getattr(entry, name), f"g {name.removesuffix('_g')}"))
             return ", ".join(
                 f"{value:g}{unit}" for value, unit in parts if value is not None
             )
@@ -137,7 +145,7 @@ def log_values(
     weighed: dt.date | None = None,
     eaten: dt.date | None = None,
 ) -> None:
-    """Weight and body fat belong to `weighed`, calories and macros to `eaten`."""
+    """Weight and body fat belong to `weighed`, calories and nutrients to `eaten`."""
     plain: list[str] = []
     optional: tuple[str, ...] = ()
     if weighed:
@@ -145,7 +153,7 @@ def log_values(
         optional += ("body_fat",)
     if eaten:
         plain.append("kcal")
-        optional += MACROS
+        optional += tuple(NUTRIENTS)
 
     with input_errors(), Store(ctx.obj) as store:
         found = read_values(values, plain, optional)
@@ -166,8 +174,8 @@ def log_values(
                     )
                 )
         if eaten:
-            macros = {name: found.get(name) for name in MACROS}
-            entries.append(Food(date=eaten, kcal=found["kcal"], **macros))
+            nutrients = {name: found.get(name) for name in NUTRIENTS}
+            entries.append(Food(date=eaten, kcal=found["kcal"], **nutrients))
         if weighed and eaten and found["kcal"] < found["weight"]:
             typer.confirm(
                 f"That's a weight of {found['weight']:g} {profile.weight_unit} and "
@@ -190,7 +198,7 @@ def log_weight(ctx: typer.Context, values: list[str], date: Date = None) -> None
 
 @log.command("food")
 def log_food(ctx: typer.Context, values: list[str], date: Date = None) -> None:
-    """Calories and macros: 2400 180p 70f 250c. Yesterday unless you give a date."""
+    """Calories, macros and fibre: 2400 180p 70f 250c 35fi. Yesterday by default."""
     day = day_or(date, dt.date.today() - dt.timedelta(days=1))
     log_values(ctx, values, eaten=day)
 
@@ -199,7 +207,7 @@ def log_food(ctx: typer.Context, values: list[str], date: Date = None) -> None:
 def log_all(ctx: typer.Context, values: list[str], date: Date = None) -> None:
     """This morning's weight, then yesterday's calories: 90.1 30% 2400 180p 70f 250c.
 
-    Body fat and macros can go anywhere. With --date, food goes on the day before it.
+    Body fat, macros and fibre (35fi) can go anywhere. With --date, food goes on the day before it.
     """
     day = day_or(date, dt.date.today())
     log_values(ctx, values, weighed=day, eaten=day - dt.timedelta(days=1))

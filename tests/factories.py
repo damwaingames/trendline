@@ -27,7 +27,11 @@ def macrofactor(path: Path, weights: list[list], food: list[list]) -> Path:
                 ["Date", "Calories (kcal)", "Fat (g)", "Carbs (g)", "Protein (g)"],
                 *food,
             ],
-            "Micronutrients": [["Date", "Fiber (g)"], [day(1), 30]],
+            "Micronutrients": [
+                ["Date", "Alcohol (g)", "B12, Cobalamin (mcg)", "Fiber (g)"],
+                [day(1), 5, 2.4, 30],
+                [day(2), None, 2.4, None],
+            ],
             "Scale Weight": [["Date", "Weight (kg)", "Fat Percent"], *weights],
             "Weight Trend": [["Date", "Trend Weight (kg)"], [day(1), 55]],
             "Expenditure": [["Date", "Expenditure"], [day(1), 5555]],

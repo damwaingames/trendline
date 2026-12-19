@@ -42,7 +42,14 @@ def test_macrofactor_import_asks_where_body_fat_came_from(run, data_dir, tmp_pat
         BodyFat(date=date(2026, 1, 1), low=30, high=30, **old),
         BodyFat(date=date(2026, 1, 3), low=31, high=31, **old),
         BodyFat(date=date(2026, 1, 5), low=25, high=25, method="eye"),
-        Food(date=date(2026, 1, 1), kcal=2400, protein_g=180, fat_g=70, carbs_g=250),
+        Food(
+            date=date(2026, 1, 1),
+            kcal=2400,
+            protein_g=180,
+            fat_g=70,
+            carbs_g=250,
+            fibre_g=30,
+        ),
     ]
 
 
@@ -64,6 +71,20 @@ def test_importing_a_newer_export_only_asks_about_what_changed(run, data_dir, tm
 
     run("import", newer, answers="replace\n")
     assert calories(data_dir) == [2000, 2100]
+
+
+def test_sheets_that_disagree_about_a_day_are_rejected(run, data_dir, tmp_path):
+    path = workbook(
+        tmp_path / "both.xlsx",
+        {
+            "Scale Weight": [["Date", "Weight (kg)"], [day(1), 90.0]],
+            "Measurements": [["Date", "Weight (kg)"], [day(1), 91.0]],
+        },
+    )
+    result = run("import", path)
+
+    assert result.exit_code == 1
+    assert everything(data_dir) == []
 
 
 def test_tracker_import_takes_only_measurements(run, data_dir, tmp_path):
@@ -94,7 +115,7 @@ def test_export_then_import_gives_the_same_entries(run, data_dir, tmp_path):
             WeighIn(date=on, weight_kg=200 * 0.45359237),
             BodyFat(date=on, method="scale", device='A "smart", one', low=30, high=30),
             BodyFat(date=on, method="eye", low=24.5, high=28),
-            Food(date=on, kcal=2400, protein_g=180),
+            Food(date=on, kcal=2400, protein_g=180, fibre_g=35),
             Food(date=date(2026, 1, 2), kcal=0),
             Measurements(date=date(2026, 1, 3), waist_cm=40.1 * 2.54),
         )

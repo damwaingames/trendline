@@ -10,13 +10,14 @@ DAY_BEFORE = date(2026, 1, 1)
 
 def test_log_defaults_to_weight_today_and_food_yesterday(run, saved):
     today = date.today()
-    result = run("log", "all", "90.1", "30%", "2400", "180p", "70f", "250c")
+    result = run("log", "all", "90.1", "30%", "2400", "180p", "70f", "250c", "35fi")
 
     assert result.exit_code == 0, result.output
     assert saved(WeighIn(date=today)).weight_kg == 90.1
     assert saved(BodyFat(date=today, method="scale")).low == 30
     food = saved(Food(date=today - timedelta(days=1)))
-    assert (food.kcal, food.protein_g, food.fat_g, food.carbs_g) == (2400, 180, 70, 250)
+    assert (food.kcal, food.protein_g, food.fat_g) == (2400, 180, 70)
+    assert (food.carbs_g, food.fibre_g) == (250, 35)
 
 
 def test_date_is_the_entrys_own_date_for_single_logs(run, saved):
@@ -44,6 +45,14 @@ def test_replacing_keeps_values_that_were_not_given(run, saved):
 
     food = saved(Food(date=DAY))
     assert (food.kcal, food.protein_g) == (2500, 180)
+
+
+def test_replacing_fibre_shows_the_old_and_new_amounts(run):
+    run("log", "food", "2400", "35fi", "--date", DAY)
+    result = run("log", "food", "2400", "21fi", "--date", DAY, answers="n\n")
+
+    assert "35" in result.output
+    assert "21" in result.output
 
 
 def test_measurements_prompt_skips_blanks_and_retries_mistakes(run, saved):
