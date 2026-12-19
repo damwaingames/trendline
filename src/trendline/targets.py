@@ -1,15 +1,19 @@
 """A week's calories and macros, from the trend, the phase and the goal."""
 
 import datetime as dt
+from itertools import pairwise
 from statistics import fmean
 from typing import Literal, NamedTuple
 
 from trendline.entries import BodyFat
 from trendline.model import KCAL_PER_KG, Estimate
-from trendline.profile import Profile
+from trendline.profile import WEEKDAYS, Phase, Profile
 
 # Kcal a day, from one week to the next.
 MOST_CHANGE = 150
+
+# Weeks of cutting before a break is suggested, then pushed.
+BREAK_DUE, BREAK_OVERDUE = 12, 16
 
 
 class LeanMass(NamedTuple):
@@ -112,12 +116,37 @@ def pace(profile: Profile, now: Estimate) -> float:
     return direction * (profile.rate or 0) / 100 * now.weight_kg
 
 
+class Break(NamedTuple):
+    """Days spent eating at TDEE, counting both ends."""
+
+    first: dt.date
+    last: dt.date
+
+
+class Target(NamedTuple):
+    """The average calories a day given for a week, and the phase it was for."""
+
+    kcal: int
+    phase: Phase | None
+
+
+class Day(NamedTuple):
+    date: dt.date
+    type: str
+    kcal: int
+
+
 class Week(NamedTuple):
     start: dt.date
     kcal: int
     limit: Literal["cap", "results", "floor"] | None
     # What the calories would be without that limit, but with the others.
     without: int
+    days: list[Day]
+
+    @property
+    def varies(self) -> bool:
+        return len({day.kcal for day in self.days}) > 1
 
 
 def working_calories(
@@ -142,24 +171,64 @@ def plan_week(
     profile: Profile,
     history: list[Estimate],
     eaten: dict[dt.date, float],
-    given: dict[dt.date, int],
+    given: dict[dt.date, Target],
+    changed: dict[dt.date, str],
     today: dt.date,
 ) -> Week:
-    """This week's calories. `given` is the target for each week so far."""
+    """This week's calories.
+
+    `given` is the target for each week so far. `changed` is the type of any date
+    that isn't following the usual week.
+    """
+
+    def same_phase(week: dt.date) -> bool:
+        return week not in given or given[week].phase in (None, profile.phase)
+
+    start = max(given, default=today)
+    if (today - start).days >= 7 or not same_phase(start):
+        start = today
+    dates = [start + dt.timedelta(days=n) for n in range(7)]
+    usual = {day: profile.usual_week.get(WEEKDAYS[day.weekday()], "") for day in dates}
+    types = {day: changed.get(day, usual[day]) for day in dates}
+    extra = {day: profile.day_types.get(name, 0) for day, name in types.items()}
+
     now = history[-1]
     wanted = capped = round(now.tdee + pace(profile, now) * KCAL_PER_KG / 7)
-    recent = [week for week in given if (today - week).days < 7]
-    start = max(recent, default=today)
-    if before := max((week for week in given if week < start), default=None):
-        most = MOST_CHANGE * ((start - before).days // 7)
-        capped = min(max(wanted, given[before] - most), given[before] + most)
+    before = max((week for week in given if week < start), default=None)
+    if before and same_phase(before):
+        most = MOST_CHANGE * max(1, (start - before).days // 7)
+        last = given[before].kcal
+        capped = min(max(wanted, last - most), last + most)
 
     working = working_calories(profile, history, eaten, today) or 0
-    floor = round(profile.calorie_floor or 0)
+    # The floor is for the plainest day, so the average has to sit above it.
+    floor = round(
+        (profile.calorie_floor or 0) + fmean(extra.values()) - min(extra.values())
+    )
     if max(capped, working) < floor:
-        return Week(start, floor, "floor", max(capped, working))
-    if capped < working:
-        return Week(start, working, "results", max(capped, floor))
-    if capped != wanted:
-        return Week(start, capped, "cap", max(wanted, working, floor))
-    return Week(start, wanted, None, wanted)
+        kcal, limit, without = floor, "floor", max(capped, working)
+    elif capped < working:
+        kcal, limit, without = working, "results", max(capped, floor)
+    elif capped != wanted:
+        kcal, limit, without = capped, "cap", max(wanted, working, floor)
+    else:
+        kcal, limit, without = wanted, None, wanted
+
+    plain = kcal - fmean(extra.values())
+    days = [Day(day, types[day], round(plain + extra[day])) for day in types]
+    return Week(start, kcal, limit, without, days)
+
+
+def weeks_cutting(
+    history: list[Estimate],
+    breaks: list[Break],
+    given: dict[dt.date, Target],
+    today: dt.date,
+) -> int:
+    """Full weeks since the last break or other phase, or since the first weigh-in."""
+    starts = [rest.last + dt.timedelta(days=1) for rest in breaks if rest.last < today]
+    for week, after in pairwise([*sorted(given), today]):
+        in_break = any(rest.first <= week <= rest.last for rest in breaks)
+        if given[week].phase not in (None, "cutting") and not in_break:
+            starts.append(after)
+    return (today - max(starts, default=history[0].date)).days // 7

@@ -4,7 +4,8 @@ from pathlib import Path
 from typing import Self
 
 from trendline.entries import Entry, Food, WeighIn
-from trendline.profile import Profile
+from trendline.profile import Phase, Profile
+from trendline.targets import Break, Target
 
 # Append only: a database remembers how many of these it has already run.
 MIGRATIONS = [
@@ -27,6 +28,9 @@ MIGRATIONS = [
     """,
     "ALTER TABLE food ADD COLUMN fibre_g REAL;",
     "CREATE TABLE target (week TEXT PRIMARY KEY, kcal INTEGER NOT NULL) STRICT;",
+    "CREATE TABLE break (first TEXT PRIMARY KEY, last TEXT NOT NULL) STRICT;",
+    "ALTER TABLE target ADD COLUMN phase TEXT;",
+    "CREATE TABLE changed_day (date TEXT PRIMARY KEY, type TEXT NOT NULL) STRICT;",
 ]
 
 
@@ -88,16 +92,52 @@ class Store:
         found = self.all(Food)
         return {day.date: day.kcal for day in found if day.kcal is not None}
 
-    def targets(self) -> dict[dt.date, int]:
-        """The daily calories given for each week, by the week's first day."""
+    def targets(self) -> dict[dt.date, Target]:
+        """What was given for each week, by the week's first day."""
         rows = self._db.execute("SELECT * FROM target ORDER BY week")
-        return {dt.date.fromisoformat(row["week"]): row["kcal"] for row in rows}
+        return {
+            dt.date.fromisoformat(row["week"]): Target(row["kcal"], row["phase"])
+            for row in rows
+        }
 
-    def save_target(self, week: dt.date, kcal: int) -> None:
+    def save_target(self, week: dt.date, kcal: int, phase: Phase | None) -> None:
         with self._db:
             self._db.execute(
-                "INSERT OR REPLACE INTO target VALUES (?, ?)", [week.isoformat(), kcal]
+                "INSERT OR REPLACE INTO target (week, kcal, phase) VALUES (?, ?, ?)",
+                [week.isoformat(), kcal, phase],
             )
+
+    def breaks(self) -> list[Break]:
+        rows = self._db.execute("SELECT first, last FROM break ORDER BY first")
+        return [Break(*map(dt.date.fromisoformat, row)) for row in rows]
+
+    def save_break(self, rest: Break) -> None:
+        with self._db:
+            self._db.execute(
+                "INSERT OR REPLACE INTO break VALUES (?, ?)",
+                [day.isoformat() for day in rest],
+            )
+
+    def remove_break(self, first: dt.date) -> bool:
+        with self._db:
+            gone = self._db.execute(
+                "DELETE FROM break WHERE first = ?", [first.isoformat()]
+            )
+        return gone.rowcount > 0
+
+    def changed_days(self) -> dict[dt.date, str]:
+        """Dates whose type isn't the usual one for that weekday."""
+        rows = self._db.execute("SELECT date, type FROM changed_day ORDER BY date")
+        return {dt.date.fromisoformat(day): name for day, name in rows}
+
+    def change_day(self, day: dt.date, name: str | None) -> None:
+        """Give one date a type, or put it back to the usual one."""
+        with self._db:
+            self._db.execute("DELETE FROM changed_day WHERE date = ?", [str(day)])
+            if name is not None:
+                self._db.execute(
+                    "INSERT INTO changed_day VALUES (?, ?)", [str(day), name]
+                )
 
     def save(self, *entries: Entry) -> None:
         """Save all of the entries or none, overwriting any they match."""

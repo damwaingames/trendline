@@ -24,6 +24,7 @@ from trendline.model import KCAL_PER_KG, Estimate, estimates, formula_tdee
 from trendline.profile import (
     CM_PER,
     KG_PER,
+    WEEKDAYS,
     Formula,
     LengthUnit,
     Phase,
@@ -32,19 +33,26 @@ from trendline.profile import (
 )
 from trendline.store import NewerData, Store
 from trendline.targets import (
+    BREAK_DUE,
+    BREAK_OVERDUE,
     MOST_CHANGE,
-    Macros,
+    Break,
     Week,
     goals,
     lean_mass,
     macros,
     missing_settings,
     plan_week,
+    weeks_cutting,
 )
 
 app = typer.Typer(no_args_is_help=True)
 log = typer.Typer(no_args_is_help=True, help="Log a day's numbers.")
 app.add_typer(log, name="log")
+breaks = typer.Typer(no_args_is_help=True, help="Plan breaks, or enter past ones.")
+app.add_typer(breaks, name="breaks")
+days = typer.Typer(no_args_is_help=True, help="Give some days extra calories.")
+app.add_typer(days, name="days")
 
 SUFFIXES = {
     "%": "body_fat",
@@ -362,6 +370,8 @@ def edit_profile(
         if changes:
             store.save_profile(Profile.model_validate(old.model_dump() | changes))
         for name, value in store.profile():
+            if name in ("day_types", "usual_week"):
+                continue
             typer.echo(f"{name}: {'not set' if value in (None, '') else value}")
 
 
@@ -445,6 +455,150 @@ def span(low: float, high: float, places: int = 0) -> str:
     return " to ".join(dict.fromkeys(ends))
 
 
+@breaks.command("add")
+def add_break(
+    ctx: typer.Context,
+    start: Annotated[dt.datetime, typer.Argument(formats=["%Y-%m-%d"])],
+    until: Annotated[
+        dt.datetime | None,
+        typer.Option(formats=["%Y-%m-%d"], help="The last day. Two weeks if left out."),
+    ] = None,
+) -> None:
+    """Two weeks at your TDEE, or as long as you say. Past or future.
+
+    Adding one with the same start changes when it ends.
+    """
+    first = start.date()
+    last = until.date() if until else first + dt.timedelta(days=13)
+    if last < first:
+        raise typer.BadParameter(f"that ends before it starts, on {first}")
+    with input_errors(), Store(ctx.obj) as store:
+        for other in store.breaks():
+            if other.first != first and other.first <= last and first <= other.last:
+                raise typer.BadParameter(
+                    f"that overlaps the break from {other.first} to {other.last}"
+                )
+        store.save_break(Break(first, last))
+    typer.echo(f"Saved: a break from {first} to {last}")
+
+
+@breaks.command("list")
+def list_breaks(ctx: typer.Context) -> None:
+    """Every break, past and planned."""
+    with input_errors(), Store(ctx.obj) as store:
+        for rest in store.breaks():
+            typer.echo(f"{rest.first} to {rest.last}")
+
+
+@breaks.command("remove")
+def remove_break(
+    ctx: typer.Context,
+    start: Annotated[dt.datetime, typer.Argument(formats=["%Y-%m-%d"])],
+) -> None:
+    """Remove the break that starts on a date."""
+    with input_errors(), Store(ctx.obj) as store:
+        if not store.remove_break(start.date()):
+            raise typer.BadParameter(f"no break starts on {start.date()}")
+    typer.echo(f"Removed: the break from {start.date()}")
+
+
+@days.command("list")
+def list_day_types(ctx: typer.Context) -> None:
+    """Your day types, and any dates you've changed from today on."""
+    with input_errors(), Store(ctx.obj) as store:
+        profile = store.profile()
+        for name, extra in profile.day_types.items():
+            usual = [day for day in WEEKDAYS if profile.usual_week.get(day) == name]
+            typer.echo(f"{name}: {extra:g} extra, {' '.join(usual)}")
+        for day, name in store.changed_days().items():
+            if day >= dt.date.today():
+                typer.echo(f"{day}: {name}")
+
+
+def weekday(text: str) -> str:
+    """The short form of Mon, tues or Monday. Anything else is left to be rejected."""
+    typed = text.strip().lower()
+    names = (
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday",
+    )
+    found = (name[:3] for name in names if len(typed) >= 3 and name.startswith(typed))
+    return next(found, typed)
+
+
+def without_type(profile: Profile, name: str) -> dict[str, str]:
+    return {day: kind for day, kind in profile.usual_week.items() if kind != name}
+
+
+@days.command("set")
+def set_day_type(
+    ctx: typer.Context,
+    name: str,
+    extra: Annotated[float, typer.Argument(help="Extra kcal on these days, or 0.")],
+    weekdays: Annotated[
+        list[str] | None, typer.Argument(help="When it usually falls: mon wed fri.")
+    ] = None,
+) -> None:
+    """Name a kind of day, such as: boxing 300 mon wed fri.
+
+    This replaces what that name had. A weekday it takes leaves its old type.
+    """
+    with input_errors(), Store(ctx.obj) as store:
+        old = store.profile()
+        taken = [weekday(day) for text in weekdays or [] for day in text.split(",")]
+        changes = {
+            "day_types": old.day_types | {name: extra},
+            "usual_week": without_type(old, name) | dict.fromkeys(taken, name),
+        }
+        store.save_profile(Profile.model_validate(old.model_dump() | changes))
+    typer.echo(f"Saved: {name}, {extra:g} kcal extra, {' '.join(taken)}")
+
+
+def known_type(profile: Profile, name: str) -> str:
+    if name not in profile.day_types:
+        known = ", ".join(profile.day_types) or "none yet"
+        raise typer.BadParameter(f"no day type called {name!r}. You have: {known}")
+    return name
+
+
+@days.command("remove")
+def remove_day_type(ctx: typer.Context, name: str) -> None:
+    """Remove a day type, from your usual week and from any dates you changed."""
+    with input_errors(), Store(ctx.obj) as store:
+        profile = store.profile()
+        known_type(profile, name)
+        changes = {
+            "day_types": {k: v for k, v in profile.day_types.items() if k != name},
+            "usual_week": without_type(profile, name),
+        }
+        for day, used in store.changed_days().items():
+            if used == name:
+                store.change_day(day, None)
+        store.save_profile(profile.model_copy(update=changes))
+    typer.echo(f"Removed: {name}")
+
+
+@days.command("change")
+def change_day(
+    ctx: typer.Context,
+    date: Annotated[dt.datetime, typer.Argument(formats=["%Y-%m-%d"])],
+    name: Annotated[
+        str | None, typer.Argument(help="Leave out to go back to the usual one.")
+    ] = None,
+) -> None:
+    """Change what one date is, without changing your usual week."""
+    with input_errors(), Store(ctx.obj) as store:
+        if name is not None:
+            known_type(store.profile(), name)
+        store.change_day(date.date(), name)
+    typer.echo(f"Saved: {date.date()} is {name or 'back to usual'}")
+
+
 def show_week(week: Week, now: Estimate, unit: WeightUnit) -> None:
     low, high = now.tdee_range
     typer.echo(
@@ -453,7 +607,8 @@ def show_week(week: Week, now: Estimate, unit: WeightUnit) -> None:
     )
     if now.mostly_guess:
         typer.echo(MOSTLY_GUESS)
-    typer.echo(f"Calories: {week.kcal} kcal a day")
+    average = " on average" if week.varies else ""
+    typer.echo(f"Calories: {week.kcal} kcal a day{average}")
     if week.limit == "results":
         typer.echo(
             "Over the last 4 weeks you lost weight at your target rate or faster on "
@@ -461,7 +616,10 @@ def show_week(week: Week, now: Estimate, unit: WeightUnit) -> None:
         )
         return
     if week.limit == "floor":
-        typer.echo(f"That's your floor. Without it, this would be {week.without} kcal.")
+        typer.echo(
+            "That's the least that keeps every day at your floor. Without it, this would "
+            f"be {week.without} kcal."
+        )
     elif week.limit == "cap":
         typer.echo(
             f"Targets change by at most {MOST_CHANGE} kcal a week. Without that, this "
@@ -478,19 +636,34 @@ def show_week(week: Week, now: Estimate, unit: WeightUnit) -> None:
         )
 
 
-def show_macros(grams: Macros) -> None:
+def show_macros(profile: Profile, week: Week, per_kg: float) -> None:
+    grams = macros(profile, week.kcal, per_kg)
     typer.echo(f"Protein: {span(*grams.protein)} g")
     typer.echo(f"Fat: at least {grams.fat:.0f} g")
-    typer.echo(f"Carbs: {span(*grams.carbs)} g")
-    if 0 in grams.carbs:
-        typer.echo("Your protein and fat alone use up these calories.")
+    if not week.varies:
+        typer.echo(f"Carbs: {span(*grams.carbs)} g")
+    if any(0 in macros(profile, day.kcal, per_kg).carbs for day in week.days):
+        typer.echo("On some days, your protein and fat alone use up the calories.")
+
+
+def show_days(profile: Profile, week: Week, per_kg: float | None) -> None:
+    for day in week.days:
+        line = f"{day.date:%a %d %b}: {day.kcal} kcal"
+        if per_kg:
+            line += f", {span(*macros(profile, day.kcal, per_kg).carbs)} g carbs"
+        typer.echo(line + (f" ({day.type})" if day.type else ""))
 
 
 @app.command("targets")
 def show_targets(ctx: typer.Context) -> None:
     """This week's calories and macros, for your phase and rate."""
     with input_errors(), Store(ctx.obj) as store:
-        profile = store.profile()
+        profile, today = store.profile(), dt.date.today()
+        rests, given = store.breaks(), store.targets()
+        coming = next((rest for rest in rests if rest.last >= today), None)
+        resting = coming is not None and coming.first <= today
+        if resting:
+            profile = profile.model_copy(update={"phase": "maintenance"})
         if missing := missing_settings(profile):
             options = ", ".join(f"--{name.replace('_', '-')}" for name in missing)
             typer.echo(f"Set these first with trendline profile: {options}", err=True)
@@ -500,9 +673,9 @@ def show_targets(ctx: typer.Context) -> None:
             typer.echo(NEEDS_TDEE, err=True)
             raise typer.Exit(1)
         week = plan_week(
-            profile, history, store.calories(), store.targets(), dt.date.today()
+            profile, history, store.calories(), given, store.changed_days(), today
         )
-        store.save_target(week.start, week.kcal)
+        store.save_target(week.start, week.kcal, profile.phase)
         lean = lean_mass(profile, history, store.all(BodyFat))
 
     now, unit = history[-1], profile.weight_unit
@@ -510,8 +683,10 @@ def show_targets(ctx: typer.Context) -> None:
     show_week(week, now, unit)
 
     aims = goals(profile, lean, now.weight_kg)
+    per_kg = lean.kg if lean else aims[0].low if aims else None
+    if per_kg:
+        show_macros(profile, week, per_kg)
     if lean:
-        show_macros(macros(profile, week.kcal, lean.kg))
         source = "DEXA" if lean.reading.method == "dexa" else "estimate"
         typer.echo(
             f"Fat-free mass: {lean.kg / kg:.1f} {unit} "
@@ -524,7 +699,6 @@ def show_targets(ctx: typer.Context) -> None:
                 "same then. If you didn't, log your weight from that date."
             )
     elif aims:
-        show_macros(macros(profile, week.kcal, aims[0].low))
         typer.echo(
             "Protein and fat are for your goal weight, because there's no DEXA or "
             "estimate of your body fat yet."
@@ -534,6 +708,29 @@ def show_targets(ctx: typer.Context) -> None:
             "For protein, fat and carbs, set a goal weight, or import a DEXA or an "
             "estimate of your body fat."
         )
+
+    if week.varies:
+        show_days(profile, week, per_kg)
+
+    if coming and resting:
+        typer.echo(f"Break: until {coming.last}. Ask for targets again when it's over.")
+    elif coming:
+        typer.echo(
+            f"Break planned: {coming.first} to {coming.last}. Ask for targets again "
+            "when it starts."
+        )
+    elif profile.phase == "cutting":
+        weeks = weeks_cutting(history, rests, given, today)
+        if weeks >= BREAK_OVERDUE:
+            typer.echo(
+                f"Break overdue: you've been cutting for {weeks} weeks. Take two weeks at "
+                "your TDEE now, with trendline breaks add."
+            )
+        elif weeks >= BREAK_DUE:
+            typer.echo(
+                f"Break due: you've been cutting for {weeks} weeks. Plan two weeks at your "
+                f"TDEE before week {BREAK_OVERDUE}, with trendline breaks add."
+            )
 
     for goal in aims:
         typer.echo(

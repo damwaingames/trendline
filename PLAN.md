@@ -27,7 +27,7 @@ A terminal app that turns raw weigh-ins and daily food totals into a trend weigh
 - `log weight 90.1 30%`: today, body fat optional.
 - `log food 2400 180p 70f 250c 35fi`: yesterday, macros and fibre in any order, all optional.
 - `log all 90.1 30% 2400 180p 70f 250c`: weight and body fat today, food yesterday. The first plain number is weight, the second calories. The rest go in any order.
-- `log measurements`: prompts for each. `trend`: trend weight and TDEE with its range. `targets`: works out the week.
+- `log measurements`: prompts for each. `trend`: trend weight and TDEE with its range. `targets`: works out the week. `breaks`: add, list or remove a break. `days`: name day types, set their weekdays, or change one date.
 - `log` commands take `--date` and ask before replacing an entry. For `log all` it is the morning's date, and food goes on the day before.
 - Keep calories as entered, even when the macros don't add up to them.
 
@@ -47,7 +47,7 @@ A terminal app that turns raw weigh-ins and daily food totals into a trend weigh
 **Targets**
 - Calculated weekly on request: calories = TDEE adjusted for phase and rate, never below the floor. If the floor wins, say what rate it allows.
 - When cutting, if the last 4 weeks' loss is already at or above the target rate, don't set calories below what was actually averaged over those weeks, and say why. The TDEE estimate can lag, and recent results are better evidence. This beats the weekly cap, and the floor beats both.
-- Changes capped at 150 kcal a week, except when a break starts or ends, or the phase changes. Asking again within seven days replaces that week's target. The cap applies to the daily average.
+- Changes capped at 150 kcal a week, except when a break starts or ends, or the phase changes. Asking again within seven days replaces that week's target, unless the phase changed or a break started or ended, which starts a new week. The cap applies to the daily average.
 - Days can differ. The user names day types (such as boxing, lifting, running, rest), gives each one extra calories or none, and sets which weekdays they fall on. A week's plan can be changed without changing the usual pattern.
 - Extra calories go to carbs. Protein and the fat floor stay the same. Other days drop so the weekly total still matches the target rate.
 - The calorie floor applies to every day. If the extras would push other days below it, the weekly total rises, and the app shows the slower rate that gives.
@@ -70,7 +70,7 @@ A terminal app that turns raw weigh-ins and daily food totals into a trend weigh
   Check: on made-up data with a known TDEE, the range contains it, including with missed days, a water swing and a two-week break. Changing scale body fat changes nothing. Run the backtest on `data/` locally, and report if the regression does better.
 - [x] **4a. Goals, phases and weekly targets.** The `targets` command: goals, the three phases, current FFM, calories, macros, the calorie floor and the weekly cap. The same targets every day for now.
   Check: hand-worked examples for each phase, each goal type, a protein value and a protein range, a low fat floor, FFM from a DEXA, from an estimate and with neither, the calorie floor, the weekly cap, and a cut already at its target rate that keeps its calories, next to a slower one that doesn't.
-- [ ] **4b. Breaks and day types.** Planning breaks, entering past ones, and days with extra calories. Changing phase lifts the weekly cap, like a break starting or ending.
+- [x] **4b. Breaks and day types.** Planning breaks, entering past ones, and days with extra calories. Changing phase lifts the weekly cap, like a break starting or ending.
   Check: hand-worked examples for a week with higher days, one where the extras hit the floor, a break starting and ending, cutting to maintenance going straight to TDEE, and weeks 12 and 16 counted from a past break.
 - [ ] **5. The app: setup and logging.** First-run setup, the daily and measurements dialogs, "Save and next". Also removing entries: a `log remove` command and the same in the app, including one body fat reading when a date has several. Also entering a DEXA or an estimate, on the command line and in the app: for now `log` saves every body fat reading as a scale's. In the dialogs, clearing a field that had a value empties it. On the command line, values left out are still kept.
   Check: drive it with Textual's test pilot: set up a new user, enter a week's backlog, then edit one day, clear one macro, and remove one of two body fat readings on the same date. Enter a DEXA and an estimate both ways, and see `targets` use them.

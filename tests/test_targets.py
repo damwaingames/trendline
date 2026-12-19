@@ -7,7 +7,11 @@ from factories import reading, steady_loss
 from trendline.entries import BodyFat, Food, WeighIn
 from trendline.profile import Profile
 from trendline.store import Store
-from trendline.targets import lean_mass
+from trendline.targets import Target, lean_mass
+
+
+def days_ago(days):
+    return date.today() - timedelta(days=days)
 
 
 def shown(result, label):
@@ -162,10 +166,12 @@ def test_calorie_floor_wins_and_shows_the_rate_it_allows(run, cut):
 def given(data_dir):
     """Save targets as if they were worked out some days ago."""
 
-    def given(**kcal_by_day):
+    def given(phase="cutting", **kcal_by_day):
         with Store(data_dir) as store:
             for ago, kcal in kcal_by_day.items():
-                store.save_target(date.today() - timedelta(days=int(ago[1:])), kcal)
+                store.save_target(
+                    date.today() - timedelta(days=int(ago[1:])), kcal, phase
+                )
 
     return given
 
@@ -189,7 +195,7 @@ def test_targets_change_by_at_most_150_a_week(
     assert shown(run("targets"), "Calories") == [expected]
     with Store(data_dir) as store:
         *_, latest = store.targets().values()
-    assert latest == expected
+    assert latest == Target(expected, "cutting")
 
 
 @pytest.mark.parametrize(
@@ -225,3 +231,200 @@ def test_without_the_floor_the_weekly_cap_still_applies(run, cut, given):
     assert shown(result, "Calories") == [2200]
     assert "2150" in result.output
     assert "1937" not in result.output
+
+
+@pytest.mark.parametrize(
+    ("last_week", "commands", "expected"),
+    [
+        pytest.param(
+            ("cutting", 1937),
+            [("profile", "--phase", "maintenance")],
+            2377,
+            id="cutting to maintenance",
+        ),
+        pytest.param(
+            ("cutting", 1937),
+            [("breaks", "add", days_ago(0))],
+            2377,
+            id="break starting",
+        ),
+        pytest.param(
+            ("maintenance", 2377),
+            [("breaks", "add", days_ago(14))],
+            1937,
+            id="break ended yesterday",
+        ),
+        pytest.param(
+            ("maintenance", 2000),
+            [("breaks", "add", days_ago(13))],
+            2150,
+            id="last day of a break",
+        ),
+    ],
+)
+def test_the_cap_lifts_when_the_phase_changes(
+    run, cut, given, last_week, commands, expected
+):
+    phase, kcal = last_week
+    given(phase, _7=kcal)
+    for command in commands:
+        assert run(*command).exit_code == 0
+
+    assert shown(run("targets"), "Calories") == [expected]
+    assert shown(run("targets"), "Calories") == [expected]
+
+
+@pytest.mark.parametrize(
+    ("commands", "label", "weeks"),
+    [
+        pytest.param([days_ago(83 + 14)], None, None, id="a day short of 12 weeks"),
+        pytest.param([days_ago(84 + 14)], "Break due", 12, id="12 weeks"),
+        pytest.param([days_ago(111 + 14)], "Break due", 15, id="a day short of 16"),
+        pytest.param([days_ago(112 + 14)], "Break overdue", 16, id="16 weeks"),
+        pytest.param([days_ago(200), days_ago(40)], None, None, id="latest counts"),
+        pytest.param(
+            [days_ago(112 + 14), days_ago(-5)], "Break planned", None, id="one planned"
+        ),
+    ],
+)
+def test_breaks_are_suggested_by_weeks_since_the_last(run, cut, commands, label, weeks):
+    for start in commands:
+        run("breaks", "add", start)
+    result = run("targets")
+
+    about_breaks = [line for line in result.output.splitlines() if "Break" in line]
+    assert len(about_breaks) == (label is not None)
+    if label:
+        assert about_breaks[0].startswith(label)
+    if weeks:
+        assert shown(result, label)[0] == weeks
+
+
+@pytest.mark.parametrize(
+    "weeks",
+    [
+        pytest.param({"_21": 2377}, id="lately"),
+        pytest.param({"_140": 2377}, id="long before asking again"),
+        pytest.param({"_3": 2377}, id="earlier this week"),
+    ],
+)
+def test_weeks_of_maintenance_are_not_counted_as_cutting(run, cut, given, weeks, save):
+    save(WeighIn(date=days_ago(150), weight_kg=80))
+    given("maintenance", **weeks)
+
+    assert "Break" not in run("targets").output
+    assert "Break" not in run("targets").output
+
+
+def test_weeks_are_counted_from_a_break_not_from_asking_again(run, cut, given):
+    run("breaks", "add", days_ago(84 + 14))
+    given("maintenance", _90=2377)
+
+    assert shown(run("targets"), "Break due")[0] == 12
+
+
+@pytest.mark.parametrize(
+    "weekdays",
+    [
+        pytest.param(["mon", "wed", "fri"], id="spaces"),
+        pytest.param(["Monday,Wed,fri"], id="commas and full names"),
+    ],
+)
+def test_weekdays_can_be_typed_naturally(run, cut, weekdays):
+    run("days", "set", "boxing", "300", *weekdays)
+    result = run("targets")
+
+    assert [shown(result, day)[1] for day in ("Mon", "Wed", "Fri")] == [2108] * 3
+    assert run("days", "set", "boxing", "300", "mon-fri").exit_code != 0
+
+
+def test_breaks_can_be_changed_and_removed(run):
+    run("breaks", "add", "2026-01-01")
+    run("breaks", "add", "2026-01-01", "--until", "2026-01-10")
+    overlapping = run("breaks", "add", "2026-01-10")
+    backwards = run("breaks", "add", "2026-03-10", "--until", "2026-03-01")
+    shown_once = run("breaks", "list").output
+
+    assert overlapping.exit_code != 0
+    assert backwards.exit_code != 0
+    assert "2026-01-10" in shown_once
+    assert "2026-01-14" not in shown_once
+    assert "2026-03" not in shown_once
+
+    assert run("breaks", "remove", "2026-01-01").exit_code == 0
+    assert "2026" not in run("breaks", "list").output
+    assert run("breaks", "remove", "2026-01-01").exit_code != 0
+
+
+@pytest.fixture
+def boxing(run, cut):
+    """300 kcal extra on three days of the week, so 900 a week."""
+    run("days", "set", "boxing", "300", "mon", "wed", "fri")
+
+
+def test_higher_days_keep_the_weekly_total(run, boxing):
+    result = run("targets")
+
+    # 7 x 1937 less 900 leaves 1808 for each day before the extras.
+    assert shown(result, "Calories") == [1937]
+    assert shown(result, "Protein") == [101]
+    assert shown(result, "Mon")[-2:] == [2108, 351]
+    assert shown(result, "Tue")[-2:] == [1808, 276]
+
+
+def test_extras_never_push_other_days_below_the_floor(run, boxing):
+    run("profile", "--calorie-floor", "1875")
+    result = run("targets")
+
+    # 7 x 1875 plus 900 for the week, 2004 a day on average.
+    assert shown(result, "Tue")[1] == 1875
+    assert shown(result, "Mon")[1] == 2175
+    assert shown(result, "Calories") == [2004]
+    # 372.75 kcal a day under TDEE is 0.34 kg a week, or 0.42% of 80 kg.
+    assert shown(result, "Expected") == [0.42, 0.34]
+
+
+def test_one_date_can_change_without_changing_the_usual_week(run, boxing):
+    run("days", "set", "rest", "0")
+    this_week = [date.today() + timedelta(days=n) for n in range(7)]
+    monday = next(day for day in this_week if day.weekday() == 0)
+    assert run("days", "change", monday, "rest").exit_code == 0
+    result = run("targets")
+
+    # 600 kcal of extras left: 1937 - 600 / 7 = 1851.
+    assert shown(result, "Mon")[1] == 1851
+    assert shown(result, "Wed")[1] == 2151
+
+    run("days", "change", monday)
+    assert shown(run("targets"), "Mon")[1] == 2108
+
+
+def test_day_types_can_be_moved_and_removed(run, boxing):
+    run("days", "set", "running", "100", "Monday")
+    assert "mon" in run("days", "list").output.split("running")[1]
+    assert "mon" not in run("days", "list").output.split("running")[0]
+    assert run("days", "change", date.today(), "swimming").exit_code != 0
+    assert run("days", "set", "rest", "0", "someday").exit_code != 0
+
+    run("days", "change", date.today(), "boxing")
+    assert run("days", "remove", "boxing").exit_code == 0
+    assert run("days", "remove", "boxing").exit_code != 0
+    run("days", "remove", "running")
+    assert shown(run("targets"), "Carbs") == [308]
+    assert "boxing" not in run("days", "list").output
+
+
+def test_higher_days_show_without_anything_to_work_macros_out_from(run, start):
+    run("profile", "--phase", "maintenance")
+    run("days", "set", "boxing", "300", "mon", "wed", "fri")
+
+    assert shown(run("targets"), "Mon")[1] == 2548
+
+
+def test_the_floor_is_for_the_lowest_day_when_every_day_has_extras(run, boxing):
+    run("days", "set", "walking", "100", "tue", "thu", "sat", "sun")
+    run("profile", "--calorie-floor", "1875")
+    result = run("targets")
+
+    assert shown(result, "Tue")[1] == 1875
+    assert shown(result, "Mon")[1] == 2075

@@ -7,8 +7,10 @@ from trendline.entries import Amount, Length, Percent, Weight
 WeightUnit = Literal["kg", "lb"]
 LengthUnit = Literal["cm", "in"]
 Formula = Literal["higher", "midway", "lower"]
+Weekday = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 Phase = Literal["cutting", "maintenance", "bulking"]
 
+WEEKDAYS: tuple[Weekday, ...] = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 KG_PER = {"kg": 1.0, "lb": 0.45359237}
 CM_PER = {"cm": 1.0, "in": 2.54}
 
@@ -43,3 +45,6 @@ class Profile(BaseModel):
     lean_loss: PercentRange = (15, 25)
     protein: PerKg = (1.8, 1.8)
     fat_floor: Amount = 0.6
+    # Extra kcal for each type of day, and the type each weekday usually is.
+    day_types: dict[str, Amount] = {}
+    usual_week: dict[Weekday, str] = {}
