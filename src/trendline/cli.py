@@ -402,6 +402,9 @@ def edit_profile(
     fibre: Annotated[str | None, typer.Option(help=HELP["fibre"])] = None,
     dress_size: Annotated[str | None, choice_option("dress_size")] = None,
     bra_size: Annotated[str | None, choice_option("bra_size")] = None,
+    trouser_size: Annotated[str | None, choice_option("trouser_size")] = None,
+    shirt_size: Annotated[str | None, choice_option("shirt_size")] = None,
+    jacket_size: Annotated[str | None, choice_option("jacket_size")] = None,
 ) -> None:
     """Show your settings, or change the ones you give.
 

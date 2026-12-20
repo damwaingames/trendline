@@ -19,9 +19,15 @@ from trendline.profile import Profile
 from trendline.sizes import (
     BRA_SIZES,
     DRESS_SIZES,
+    JACKET_SIZES,
     OFF_CHART,
+    SHIRT_SIZES,
+    TROUSER_SIZES,
     BraSystem,
     DressSystem,
+    JacketSystem,
+    ShirtSystem,
+    TrouserSystem,
 )
 from trendline.store import Store
 
@@ -345,6 +351,9 @@ def test_bra_size_is_the_underbust_and_how_much_more_the_chest_is(system, taken,
     [
         pytest.param(DressSystem, DRESS_SIZES, id="dress"),
         pytest.param(BraSystem, BRA_SIZES, id="bra"),
+        pytest.param(TrouserSystem, TROUSER_SIZES, id="trousers"),
+        pytest.param(ShirtSystem, SHIRT_SIZES, id="shirt"),
+        pytest.param(JacketSystem, JACKET_SIZES, id="jacket"),
     ],
 )
 def test_every_size_system_has_its_own_chart(systems, charts):
@@ -381,29 +390,264 @@ def test_size_systems_can_be_typed_in_any_case(run, drive, data_dir):
     drive(look)
 
 
-def test_sizes_off_the_chart_are_worded_on_body_at_80_columns(drive, data_dir):
+OFF_EITHER_END = [
+    in_cm(underbust=60, chest=70, waist=58, hip=80),
+    in_cm(underbust=80, chest=100, waist=140, hip=100),
+    in_cm(underbust=110, chest=100, waist=75, hip=100),
+]
+WIDEST = [
+    in_inches(underbust=30, chest=chest, waist=33, hip=40, neck=15)
+    for chest in (37, 36, 50)
+]
+
+
+@pytest.mark.parametrize(
+    ("profile", "readings", "row", "cells"),
+    [
+        pytest.param(
+            Profile(dress_size="DE/NL", bra_size="AU/NZ"),
+            OFF_EITHER_END,
+            "Dress size (DE/NL)",
+            ["44", "", ""],
+            id="earlier readings off the chart",
+        ),
+        pytest.param(
+            Profile(dress_size="DE/NL", bra_size="AU/NZ"),
+            OFF_EITHER_END,
+            "Bra size (AU/NZ)",
+            ["no size", "from 14D", ""],
+            id="latest reading off the chart",
+        ),
+        pytest.param(
+            Profile(
+                dress_size="DE/NL",
+                bra_size="US",
+                trouser_size="in",
+                shirt_size="in",
+                jacket_size="UK/US",
+            ),
+            WIDEST,
+            "Bra size (US)",
+            ["no size", "from 30DDD/F", "from 30DDDD/G"],
+            id="every garment on",
+        ),
+    ],
+)
+def test_sizes_are_worded_on_body_at_80_columns(
+    drive, data_dir, profile, readings, row, cells
+):
     with Store(data_dir) as store:
-        store.save_profile(Profile(dress_size="DE/NL", bra_size="AU/NZ"))
-        for n, (underbust, chest, waist, hip) in enumerate(
-            [(60, 70, 58, 80), (80, 100, 140, 100), (110, 100, 75, 100)]
-        ):
-            store.save(
-                Measurements(
-                    date=days_ago(30 - 10 * n),
-                    underbust_cm=underbust,
-                    chest_cm=chest,
-                    waist_cm=waist,
-                    hip_cm=hip,
-                )
-            )
+        store.save_profile(profile)
+        for n, taken in enumerate(readings):
+            store.save(taken.model_copy(update={"date": days_ago(30 - 10 * n)}))
 
     async def look(pilot):
         await pilot.press("3")
         await pilot.pause()
-        rows = table(pilot)
-        assert rows["Dress size (DE/NL)"][:3] == ["44", "", ""]
-        assert rows["Bra size (AU/NZ)"][:3] == ["no size", "from 14D", ""]
+        assert table(pilot)[row][:3] == cells
         assert pilot.app.screen.query_one(DataTable).virtual_size.width <= 80
+
+    drive(look)
+
+
+@pytest.mark.parametrize(
+    ("sizes", "system", "taken", "size"),
+    [
+        pytest.param(
+            TROUSER_SIZES, "in", in_inches(waist=30), "30", id="trousers on a size"
+        ),
+        pytest.param(
+            TROUSER_SIZES,
+            "in",
+            in_inches(waist=29.9),
+            "28",
+            id="trousers between sizes go down",
+        ),
+        pytest.param(
+            TROUSER_SIZES, "in", in_cm(waist=71), "28", id="trousers smallest"
+        ),
+        pytest.param(
+            TROUSER_SIZES,
+            "in",
+            in_cm(waist=70.9),
+            OFF_CHART,
+            id="trousers under the chart",
+        ),
+        pytest.param(
+            TROUSER_SIZES, "in", in_cm(waist=110.9), "42", id="trousers largest"
+        ),
+        pytest.param(
+            TROUSER_SIZES,
+            "in",
+            in_cm(waist=111),
+            OFF_CHART,
+            id="trousers over the chart",
+        ),
+        pytest.param(
+            TROUSER_SIZES,
+            "cm",
+            in_cm(waist=75.9),
+            "71",
+            id="trousers cm between sizes go down",
+        ),
+        pytest.param(
+            TROUSER_SIZES, "cm", in_cm(waist=76), "76", id="trousers cm on a size"
+        ),
+        pytest.param(
+            TROUSER_SIZES,
+            "cm",
+            in_cm(waist=70.9),
+            OFF_CHART,
+            id="trousers cm under the chart",
+        ),
+        pytest.param(
+            TROUSER_SIZES, "cm", in_cm(waist=110.9), "106", id="trousers cm largest"
+        ),
+        pytest.param(
+            TROUSER_SIZES,
+            "cm",
+            in_cm(waist=111),
+            OFF_CHART,
+            id="trousers cm over the chart",
+        ),
+        pytest.param(
+            SHIRT_SIZES, "in", in_inches(neck=15.5), "15.5", id="shirt on a size"
+        ),
+        pytest.param(
+            SHIRT_SIZES,
+            "in",
+            in_inches(neck=15.2),
+            "15.5",
+            id="shirt between sizes goes up",
+        ),
+        pytest.param(
+            SHIRT_SIZES,
+            "in",
+            in_inches(neck=18.1),
+            "19",
+            id="shirt past 18 goes to 19",
+        ),
+        pytest.param(
+            SHIRT_SIZES, "in", in_inches(neck=14.1), "14.5", id="shirt smallest"
+        ),
+        pytest.param(
+            SHIRT_SIZES,
+            "in",
+            in_inches(neck=14),
+            OFF_CHART,
+            id="shirt under the chart",
+        ),
+        pytest.param(SHIRT_SIZES, "in", in_inches(neck=20), "20", id="shirt largest"),
+        pytest.param(
+            SHIRT_SIZES,
+            "in",
+            in_inches(neck=20.1),
+            OFF_CHART,
+            id="shirt over the chart",
+        ),
+        pytest.param(
+            SHIRT_SIZES,
+            "cm",
+            in_cm(neck=40.2),
+            "41",
+            id="shirt cm between sizes goes up",
+        ),
+        pytest.param(
+            SHIRT_SIZES, "cm", in_cm(neck=51), "52", id="shirt cm 51 goes to 52"
+        ),
+        pytest.param(SHIRT_SIZES, "cm", in_cm(neck=35.1), "36", id="shirt cm smallest"),
+        pytest.param(
+            SHIRT_SIZES, "cm", in_cm(neck=35), OFF_CHART, id="shirt cm under the chart"
+        ),
+        pytest.param(SHIRT_SIZES, "cm", in_cm(neck=54), "54", id="shirt cm largest"),
+        pytest.param(
+            SHIRT_SIZES, "cm", in_cm(neck=54.1), OFF_CHART, id="shirt cm over the chart"
+        ),
+        pytest.param(
+            JACKET_SIZES, "UK/US", in_inches(chest=40), "40", id="jacket up to its size"
+        ),
+        pytest.param(
+            JACKET_SIZES,
+            "UK/US",
+            in_inches(chest=40.1),
+            "42",
+            id="jacket over a size goes up",
+        ),
+        pytest.param(
+            JACKET_SIZES, "UK/US", in_inches(chest=34.1), "36", id="jacket smallest"
+        ),
+        pytest.param(
+            JACKET_SIZES,
+            "UK/US",
+            in_inches(chest=34),
+            OFF_CHART,
+            id="jacket under the chart",
+        ),
+        pytest.param(
+            JACKET_SIZES, "UK/US", in_inches(chest=50), "50", id="jacket largest"
+        ),
+        pytest.param(
+            JACKET_SIZES,
+            "UK/US",
+            in_inches(chest=50.1),
+            OFF_CHART,
+            id="jacket over the chart",
+        ),
+        pytest.param(
+            JACKET_SIZES, "EU", in_cm(chest=98), "50", id="jacket EU first of a range"
+        ),
+        pytest.param(
+            JACKET_SIZES,
+            "EU",
+            in_cm(chest=97.9),
+            "48",
+            id="jacket EU just under a range",
+        ),
+        pytest.param(
+            JACKET_SIZES, "EU", in_cm(chest=101.9), "50", id="jacket EU end of a range"
+        ),
+        pytest.param(
+            JACKET_SIZES, "EU", in_cm(chest=78), "40", id="jacket EU smallest"
+        ),
+        pytest.param(
+            JACKET_SIZES,
+            "EU",
+            in_cm(chest=77.9),
+            OFF_CHART,
+            id="jacket EU under the chart",
+        ),
+        pytest.param(
+            JACKET_SIZES, "EU", in_cm(chest=157.9), "78", id="jacket EU largest"
+        ),
+        pytest.param(
+            JACKET_SIZES,
+            "EU",
+            in_cm(chest=158),
+            OFF_CHART,
+            id="jacket EU over the chart",
+        ),
+        pytest.param(SHIRT_SIZES, "cm", in_cm(waist=80), None, id="missing"),
+        pytest.param(SHIRT_SIZES, "cm", in_cm(neck=52), "52", id="shirt cm up to 52"),
+    ],
+)
+def test_size_comes_from_one_measurement(sizes, system, taken, size):
+    assert sizes[system](taken) == size
+
+
+def test_trousers_shirts_and_jackets_are_shown_once_chosen(run, drive, data_dir):
+    with Store(data_dir) as store:
+        store.save(in_inches(waist=33, neck=15.2, chest=40))
+    result = run(
+        "profile", "--trouser-size", "in", "--shirt-size", "cm", "--jacket-size", "EU"
+    )
+    assert result.exit_code == 0, result.output
+
+    async def look(pilot):
+        await pilot.press("3")
+        rows = table(pilot)
+        assert rows["Trouser size (in)"][0] == "32"
+        assert rows["Shirt size (cm)"][0] == "39"
+        assert rows["Jacket size (EU)"][0] == "50"
 
     drive(look)
 

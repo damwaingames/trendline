@@ -40,6 +40,9 @@ SETTINGS = {
     "scale_body_fat": "Use its body fat",
     "dress_size": "Dress sizes",
     "bra_size": "Bra sizes",
+    "trouser_size": "Trouser sizes",
+    "shirt_size": "Shirt sizes",
+    "jacket_size": "Jacket sizes",
 }
 CHOICES = {
     "weight_unit": get_args(WeightUnit),
