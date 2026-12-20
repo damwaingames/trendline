@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from trendline.entries import Amount, Length, Percent, Weight, number
 
@@ -9,6 +9,8 @@ LengthUnit = Literal["cm", "in"]
 Formula = Literal["higher", "midway", "lower"]
 Weekday = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 Phase = Literal["cutting", "maintenance", "bulking"]
+DressSystem = Literal["UK"]
+BraSystem = Literal["UK"]
 
 WEEKDAYS: tuple[Weekday, ...] = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 # Home's widgets to begin with. The first one is large.
@@ -32,6 +34,8 @@ HELP = {
     "advice is partly about your body making its own sex hormones, so it can be lower "
     "if yours come from medication.",
     "fibre": "Grams a day to aim for. Without one, home shows no target.",
+    "dress_size": "Shown on Body, worked out from chest, waist and hip.",
+    "bra_size": "Shown on Body, worked out from underbust and chest.",
 }
 
 
@@ -81,5 +85,17 @@ class Profile(BaseModel):
     day_types: dict[str, Amount] = {}
     usual_week: dict[Weekday, str] = {}
     widgets: tuple[str, ...] = WIDGETS
-    # Whether the Body screen shows dress and bra sizes.
-    sizes: bool = False
+    # The size system for each garment on the Body screen.
+    dress_size: Literal["off"] | DressSystem = "off"
+    bra_size: Literal["off"] | BraSystem = "off"
+
+    @model_validator(mode="before")
+    @classmethod
+    def _one_setting_for_sizes(cls, data: object) -> object:
+        """Saved before each garment had its own setting, sizes turned on UK for both."""
+        if isinstance(data, dict) and "sizes" in data:
+            data = dict(data)
+            if data.pop("sizes"):
+                data.setdefault("dress_size", "UK")
+                data.setdefault("bra_size", "UK")
+        return data

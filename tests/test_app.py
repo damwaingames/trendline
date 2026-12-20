@@ -591,7 +591,7 @@ def test_a_settings_help_text_shows_with_its_field(drive, settled):
         await pilot.pause()
         panel = dialog.query_one(".dialog").region
         assert panel.contains_region(dialog.query_one("#scale_body_fat").region)
-        assert panel.contains_region(dialog.query(".help").last().region)
+        assert panel.contains_region(dialog.query_one("#help_scale_body_fat").region)
 
     drive(steps)
 

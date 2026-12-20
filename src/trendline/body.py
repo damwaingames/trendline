@@ -3,7 +3,6 @@
 import datetime as dt
 from collections.abc import Callable
 from dataclasses import dataclass
-from math import floor
 from statistics import fmean
 from typing import ClassVar, Literal, NamedTuple
 
@@ -18,69 +17,19 @@ from textual.widgets import DataTable, Label
 from trendline.charts import open_chart
 from trendline.describe import LENGTHS, SOURCES, date_of, ends
 from trendline.dialogs import Form, Pick, field
-from trendline.entries import BodyFat, Measurements
+from trendline.entries import BodyFat
 from trendline.estimate import Estimate
 from trendline.page import Page, refill
 from trendline.planning import rename_scale, scale_names
 from trendline.profile import Profile
+from trendline.sizes import size_rows
 from trendline.stats import NO_WEIGHT, TITLES, Measured, read_measured
 from trendline.store import Store
 from trendline.targets import latest_reading, lean_at, weight_on
 from trendline.week import phase_on, read_trend
 
-# The least chest, waist and hip for each UK dress size, in inches.
-DRESSES = {
-    "6": (0, 0, 0),
-    "8": (31.5, 24.5, 34.5),
-    "10": (33.5, 26.5, 36.5),
-    "12": (35.5, 28.5, 38.5),
-    "14": (37.5, 30.5, 40.5),
-    "16": (39.5, 32.5, 42.5),
-    "18": (41.75, 34.75, 44.75),
-    "20": (44.25, 37.25, 47.25),
-    "22": (46.75, 39.75, 49.75),
-    "24": (49.25, 42.25, 52.25),
-    "26": (51.75, 44.75, 54.75),
-    "28": (54.25, 47.25, 57.25),
-    "30": (56.75, 49.75, 59.75),
-    "32": (59.25, 52.25, 62.25),
-}
-
-
-# One for each inch between the underbust and the chest, from 0.
-CUPS = ("AA", "A", "B", "C", "D", "DD", "E", "F", "FF", "G", "GG", "H", "HH", "J")
-
-
 # A move, or a difference between two, that's smaller than this doesn't count.
 ENOUGH = 0.5
-
-
-def inches(*lengths: float | None) -> list[float] | None:
-    """Rounded, so that a size's own limit converted to cm still counts as that size."""
-    known = [round(cm / 2.54, 3) for cm in lengths if cm is not None]
-    return known if len(known) == len(lengths) else None
-
-
-def dress_size(taken: Measurements) -> str | None:
-    """The UK size that fits the largest of the three."""
-    found = inches(taken.chest_cm, taken.waist_cm, taken.hip_cm)
-    if not found:
-        return None
-    return [
-        size
-        for size, least in DRESSES.items()
-        if any(length >= limit for length, limit in zip(found, least, strict=True))
-    ][-1]
-
-
-def bra_size(taken: Measurements) -> str | None:
-    """The UK size: a band to the nearest 2 inches, and a cup for each inch over."""
-    found = inches(taken.underbust_cm, taken.chest_cm)
-    if not found:
-        return None
-    under, chest = found
-    cup = min(max(0, floor(round(chest - under, 3) + 0.5)), len(CUPS) - 1)
-    return f"{2 * floor(under / 2 + 0.5)}{CUPS[cup]}"
 
 
 class Moved(NamedTuple):
@@ -240,20 +189,6 @@ def cells(measured: Measured, rise: Style, fall: Style) -> tuple[str | Text, ...
     return measured.show(now), *changes, date_of(day)
 
 
-def size_cells(
-    size: Callable[[Measurements], str | None], taken: list[Measurements], needs: str
-) -> tuple[str, ...]:
-    """The latest size, the ones it was before, and its date."""
-    found = [(entry.date, worn) for entry in taken if (worn := size(entry))]
-    if not found:
-        return "", "", "", needs
-    day, now = found[-1]
-    before = ["", ""]
-    if len(found) > 1:
-        before = [f"from {found[-2][1]}", f"from {found[0][1]}"]
-    return now, *before, date_of(day)
-
-
 class WhichScale(Pick[str]):
     """Every scale, to pick the one to rename."""
 
@@ -285,7 +220,6 @@ class RenameScale(Form[None]):
 
 class Body(Page):
     BINDINGS: ClassVar[list[BindingType]] = [
-        ("z", "sizes", "Sizes"),
         ("r", "rename", "Rename scale"),
     ]
     SUB_TITLE = "Enter: chart, Tab: scale report"
@@ -317,15 +251,8 @@ class Body(Page):
             (name, TITLES[name], *cells(measured, rise, fall))
             for name, measured in read_measured(records, history).items()
         ]
-        if records.profile.sizes:
-            taken = records.measurements
-            dress = size_cells(dress_size, taken, "Needs chest, waist, hip.")
-            bra = size_cells(bra_size, taken, "Needs chest, underbust.")
-            place = [name for name, *_ in rows].index(LENGTHS[0])
-            rows[place:place] = [
-                ("dress", "Dress size (UK)", *dress),
-                ("bra", "Bra size (UK)", *bra),
-            ]
+        place = [name for name, *_ in rows].index(LENGTHS[0])
+        rows[place:place] = size_rows(records.profile, records.measurements)
 
         table = self.query_one(DataTable)
         refill(table, ["", "Latest", "Since last", "Since first", "Measured"], rows)
@@ -349,9 +276,3 @@ class Body(Page):
             rename(names[0])
         else:
             self.app.push_screen(WhichScale(names), rename)
-
-    def action_sizes(self) -> None:
-        profile = self.store.profile()
-        changed = profile.model_copy(update={"sizes": not profile.sizes})
-        self.store.save_profile(changed)
-        self.reload()
