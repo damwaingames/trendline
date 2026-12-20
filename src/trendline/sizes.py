@@ -1,12 +1,11 @@
 """Clothing sizes, worked out from measurements."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from functools import partial
 from math import floor
+from typing import Literal, NamedTuple
 
-from trendline.describe import date_of
 from trendline.entries import Measurements
-from trendline.profile import Profile
 
 # The least chest, waist and hip for each UK dress size, in inches.
 UK_DRESSES = {
@@ -64,47 +63,22 @@ def uk_bra_size(taken: Measurements) -> str | None:
     return f"{2 * floor(under / 2 + 0.5)}{UK_CUPS[cup]}"
 
 
-# Each size system's own chart. These decide which systems there are to choose from.
-DRESS_SIZES: dict[str, Sizes] = {"UK": partial(dress_size, UK_DRESSES)}
-BRA_SIZES: dict[str, Sizes] = {"UK": uk_bra_size}
+DressSystem = Literal["UK"]
+BraSystem = Literal["UK"]
+# Each size system's own chart.
+DRESS_SIZES: dict[DressSystem, Sizes] = {"UK": partial(dress_size, UK_DRESSES)}
+BRA_SIZES: dict[BraSystem, Sizes] = {"UK": uk_bra_size}
 
 
-def size_cells(
-    size: Sizes, taken: list[Measurements], needs: str
-) -> tuple[str, str, str, str]:
-    """The latest size, the ones it was before, and its date."""
-    found = [(entry.date, worn) for entry in taken if (worn := size(entry))]
-    if not found:
-        return "", "", "", needs
-    day, now = found[-1]
-    if len(found) == 1:
-        return now, "", "", date_of(day)
-    return now, f"from {found[-2][1]}", f"from {found[0][1]}", date_of(day)
+class Garment[System: str](NamedTuple):
+    # The profile setting that says which system to use, or "off".
+    setting: str
+    title: str
+    charts: Mapping[System, Sizes]
+    needs: str
 
 
-type Row = tuple[str, str, str, str, str, str]
-
-
-def size_rows(profile: Profile, taken: list[Measurements]) -> list[Row]:
-    """A row for each garment that has a size system chosen, keyed by its setting."""
-    rows: list[Row] = []
-    for name, title, system, systems, needs in (
-        (
-            "dress_size",
-            "Dress size",
-            profile.dress_size,
-            DRESS_SIZES,
-            "Needs chest, waist, hip.",
-        ),
-        (
-            "bra_size",
-            "Bra size",
-            profile.bra_size,
-            BRA_SIZES,
-            "Needs chest, underbust.",
-        ),
-    ):
-        if system != "off":
-            cells = size_cells(systems[system], taken, needs)
-            rows.append((name, f"{title} ({system})", *cells))
-    return rows
+GARMENTS = (
+    Garment("dress_size", "Dress size", DRESS_SIZES, "Needs chest, waist, hip."),
+    Garment("bra_size", "Bra size", BRA_SIZES, "Needs chest, underbust."),
+)

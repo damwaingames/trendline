@@ -16,7 +16,7 @@ from trendline.profile import (
     WeightUnit,
     in_units,
 )
-from trendline.sizes import BRA_SIZES, DRESS_SIZES
+from trendline.sizes import GARMENTS
 
 # Units come first, so the values after them are read in the new ones.
 SETTINGS = {
@@ -47,8 +47,7 @@ CHOICES = {
     "formula": get_args(Formula),
     "phase": get_args(Phase),
     "scale_body_fat": ("on", "off"),
-    "dress_size": ("off", *DRESS_SIZES),
-    "bra_size": ("off", *BRA_SIZES),
+    **{garment.setting: ("off", *garment.charts) for garment in GARMENTS},
 }
 
 

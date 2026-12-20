@@ -17,12 +17,12 @@ from textual.widgets import DataTable, Label
 from trendline.charts import open_chart
 from trendline.describe import LENGTHS, SOURCES, date_of, ends
 from trendline.dialogs import Form, Pick, field
-from trendline.entries import BodyFat
+from trendline.entries import BodyFat, Measurements
 from trendline.estimate import Estimate
 from trendline.page import Page, refill
 from trendline.planning import rename_scale, scale_names
 from trendline.profile import Profile
-from trendline.sizes import size_rows
+from trendline.sizes import GARMENTS, Sizes
 from trendline.stats import NO_WEIGHT, TITLES, Measured, read_measured
 from trendline.store import Store
 from trendline.targets import latest_reading, lean_at, weight_on
@@ -187,6 +187,33 @@ def cells(measured: Measured, rise: Style, fall: Style) -> tuple[str | Text, ...
     day, now = measured.values[-1]
     changes = [change(-2), change(0)] if len(measured.values) > 1 else ["", ""]
     return measured.show(now), *changes, date_of(day)
+
+
+def size_cells(
+    size: Sizes, taken: list[Measurements], needs: str
+) -> tuple[str, str, str, str]:
+    """The latest size, the ones it was before, and its date."""
+    found = [(entry.date, worn) for entry in taken if (worn := size(entry))]
+    if not found:
+        return "", "", "", needs
+    day, now = found[-1]
+    if len(found) == 1:
+        return now, "", "", date_of(day)
+    return now, f"from {found[-2][1]}", f"from {found[0][1]}", date_of(day)
+
+
+type SizeRow = tuple[str, str, str, str, str, str]
+
+
+def size_rows(profile: Profile, taken: list[Measurements]) -> list[SizeRow]:
+    """A row for each garment that has a size system chosen, keyed by its setting."""
+    rows: list[SizeRow] = []
+    for garment in GARMENTS:
+        system = getattr(profile, garment.setting)
+        if system != "off":
+            cells = size_cells(garment.charts[system], taken, garment.needs)
+            rows.append((garment.setting, f"{garment.title} ({system})", *cells))
+    return rows
 
 
 class WhichScale(Pick[str]):

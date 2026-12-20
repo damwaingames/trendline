@@ -1,4 +1,5 @@
 from datetime import timedelta
+from typing import get_args
 
 import pytest
 from factories import JAN, days_ago, in_inches, reading, scale_reading, steady_loss
@@ -7,7 +8,7 @@ from textual.widgets import DataTable
 from trendline.body import compare_scales, scale_lines
 from trendline.entries import BodyFat, Measurements, WeighIn
 from trendline.profile import Profile
-from trendline.sizes import BRA_SIZES, DRESS_SIZES
+from trendline.sizes import BRA_SIZES, DRESS_SIZES, BraSystem, DressSystem
 from trendline.store import Store
 
 
@@ -76,6 +77,17 @@ def test_bra_size_is_the_underbust_and_how_much_more_the_chest_is(
     taken = {"underbust": underbust, "chest": chest}
     known = {name: inches for name, inches in taken.items() if inches}
     assert BRA_SIZES["UK"](in_inches(**known)) == size
+
+
+@pytest.mark.parametrize(
+    ("systems", "charts"),
+    [
+        pytest.param(DressSystem, DRESS_SIZES, id="dress"),
+        pytest.param(BraSystem, BRA_SIZES, id="bra"),
+    ],
+)
+def test_every_size_system_has_its_own_chart(systems, charts):
+    assert set(get_args(systems)) <= set(charts)
 
 
 def test_each_garment_is_shown_once_its_size_system_is_chosen(run, drive, data_dir):

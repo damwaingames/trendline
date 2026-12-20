@@ -3,14 +3,13 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from trendline.entries import Amount, Length, Percent, Weight, number
+from trendline.sizes import BraSystem, DressSystem
 
 WeightUnit = Literal["kg", "lb"]
 LengthUnit = Literal["cm", "in"]
 Formula = Literal["higher", "midway", "lower"]
 Weekday = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 Phase = Literal["cutting", "maintenance", "bulking"]
-DressSystem = Literal["UK"]
-BraSystem = Literal["UK"]
 
 WEEKDAYS: tuple[Weekday, ...] = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 # Home's widgets to begin with. The first one is large.
