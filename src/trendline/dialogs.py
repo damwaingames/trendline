@@ -1,5 +1,6 @@
 """What the app's dialogs share."""
 
+from collections.abc import Callable
 from time import monotonic
 from typing import ClassVar
 
@@ -29,7 +30,7 @@ class Ask(ModalScreen[bool]):
     def compose(self) -> ComposeResult:
         with VerticalScroll(classes="question", can_focus=False):
             yield Label(self.question, markup=False)
-            with Horizontal():
+            with Horizontal(classes="buttons"):
                 yield Button("Yes Y", id="yes")
                 yield Button("No N", id="no")
 
@@ -43,32 +44,50 @@ class Ask(ModalScreen[bool]):
             self.dismiss(yes)
 
 
-class Dialog(ModalScreen[bool]):
-    """Fields with buttons under them. It stays open until what's typed can be saved."""
+class Dialog[T](ModalScreen[T | None]):
+    """Fields with buttons under them. It stays open until what's typed can be saved.
+
+    It closes with what `save` returns, or with None if it's cancelled.
+    """
 
     BINDINGS: ClassVar[list[BindingType]] = [
         ("ctrl+s", "save", "Save"),
         ("escape", "cancel", "Cancel"),
     ]
+    SAVE = "Save ^S"
+    # Buttons between Save and Cancel, by the action they run.
+    EXTRA: ClassVar[dict[str, str]] = {}
 
-    def save(self) -> None:
+    def fields(self) -> ComposeResult:
         raise NotImplementedError
 
-    def saved(self) -> bool:
-        problem = ""
+    def save(self) -> T:
+        raise NotImplementedError
+
+    def compose(self) -> ComposeResult:
+        yield from self.fields()
+        yield Label(id="problem", markup=False)
+        with Horizontal(classes="buttons"):
+            yield Button(self.SAVE, id="save", variant="primary")
+            for action, title in self.EXTRA.items():
+                yield Button(title, id=action)
+            yield Button("Cancel Esc", id="cancel")
+
+    def save_then(self, act: Callable[[T], object]) -> None:
+        problem = self.query_one("#problem", Label)
         try:
-            self.save()
+            result = self.save()
         except ValueError as error:
-            problem = explain(error)
-        self.query_one("#problem", Label).update(problem)
-        return not problem
+            problem.update(explain(error))
+        else:
+            problem.update("")
+            act(result)
 
     def action_save(self) -> None:
-        if self.saved():
-            self.dismiss(True)
+        self.save_then(self.dismiss)
 
     def action_cancel(self) -> None:
-        self.dismiss(False)
+        self.dismiss(None)
 
     async def on_button_pressed(self, event: Button.Pressed) -> None:
         event.stop()
@@ -95,15 +114,19 @@ class Pick[T](ModalScreen[T | None]):
         with Vertical(classes="question"):
             yield Label(self.question, markup=False)
             yield Options(*self.options, compact=True, markup=False)
-            with Horizontal():
+            with Horizontal(classes="buttons"):
                 yield Button("Cancel Esc")
 
     def on_button_pressed(self) -> None:
         self.dismiss(None)
 
 
-class Form(Dialog):
-    """A few fields. Enter saves, like the button does."""
+class Form[T](Dialog[T]):
+    """A few fields in a small box. Enter saves, like the button does."""
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="question"):
+            yield from super().compose()
 
     def typed(self, name: str) -> str:
         return self.query_one(f"#{name}", Input).value.strip()
@@ -116,11 +139,3 @@ def field(title: str, name: str, value: str = "") -> ComposeResult:
     with Horizontal(classes="field"):
         yield Label(title)
         yield Input(value, id=name, compact=True)
-
-
-def ending(note: str, action: str = "Save") -> ComposeResult:
-    yield Label(note, classes="help")
-    yield Label(id="problem", markup=False)
-    with Horizontal():
-        yield Button(f"{action} ^S", id="save", variant="primary")
-        yield Button("Cancel Esc", id="cancel")

@@ -14,7 +14,7 @@ from textual.content import Content
 from textual.reactive import reactive
 from textual.strip import Strip
 from textual.widget import Widget
-from textual.widgets import Button, Label, SelectionList
+from textual.widgets import Label, SelectionList
 
 from trendline.charts import open_chart
 from trendline.dialogs import Dialog
@@ -40,13 +40,17 @@ class TickList(SelectionList[str]):
         return Strip([left, Segment(" ", inside.style), *rest])
 
 
-class WidgetsDialog(Dialog):
+class WidgetsDialog(Dialog[None]):
     """Every stat, to tick the ones home shows and put them in order."""
 
     BINDINGS: ClassVar[list[BindingType]] = [
         ("u", "move_up", "Move up"),
         ("d", "move_down", "Move down"),
     ]
+    EXTRA: ClassVar[dict[str, str]] = {
+        "move_up": "Move up U",
+        "move_down": "Move down D",
+    }
 
     def __init__(self, store: Store) -> None:
         super().__init__()
@@ -54,16 +58,10 @@ class WidgetsDialog(Dialog):
         chosen = store.profile().widgets
         self.order = [*chosen, *(name for name in TITLES if name not in chosen)]
 
-    def compose(self) -> ComposeResult:
+    def fields(self) -> ComposeResult:
         with Vertical(classes="dialog"):
             yield Label("Space shows or hides a widget. The first one is large.")
             yield TickList(id="widgets", compact=True)
-        yield Label(id="problem", markup=False)
-        with Horizontal(classes="buttons"):
-            yield Button("Save ^S", id="save", variant="primary")
-            yield Button("Move up U", id="move_up")
-            yield Button("Move down D", id="move_down")
-            yield Button("Cancel Esc", id="cancel")
 
     def on_mount(self) -> None:
         self.fill(self.store.profile().widgets, 0)

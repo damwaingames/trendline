@@ -118,7 +118,11 @@ class Store:
 
     def on(self, day: dt.date) -> list[Entry]:
         return [
-            entry for kind in KINDS for entry in self.all(kind) if entry.date == day
+            kind.model_validate(dict(row))
+            for kind in KINDS
+            for row in self._db.execute(
+                f"SELECT * FROM {kind.table} WHERE date = ?", [str(day)]
+            )
         ]
 
     def find[E: Entry](self, like: E) -> E | None:

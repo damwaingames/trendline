@@ -7,11 +7,10 @@ from typing import ClassVar
 from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import BindingType
-from textual.containers import Vertical
 from textual.widgets import DataTable, Label, OptionList
 
 from trendline.describe import short_date
-from trendline.dialogs import Ask, Form, Pick, ending, field
+from trendline.dialogs import Ask, Form, Pick, field
 from trendline.entries import not_in_future, number, read_date
 from trendline.page import DAY, Page, refill
 from trendline.planning import (
@@ -54,27 +53,26 @@ class DayType(Pick[None]):
         self.dismiss(None)
 
 
-class TypeDialog(Form):
+class TypeDialog(Form[None]):
     """A day type's extra calories and weekdays. Without a name, it's a new one."""
 
     def __init__(self, store: Store, name: str) -> None:
         super().__init__()
         self.store, self.old = store, name
 
-    def compose(self) -> ComposeResult:
+    def fields(self) -> ComposeResult:
         profile = self.store.profile()
         extra = profile.day_types.get(self.old)
-        with Vertical(classes="question"):
-            yield Label(self.old or "Add a day type.", markup=False)
-            if not self.old:
-                yield from field("Name", "name")
-            yield from field(
-                "Extra calories", "extra", "" if extra is None else f"{extra:g}"
-            )
-            yield from field(
-                "Weekdays", "weekdays", " ".join(weekdays_of(profile, self.old))
-            )
-            yield from ending("Such as mon wed fri.")
+        yield Label(self.old or "Add a day type.", markup=False)
+        if not self.old:
+            yield from field("Name", "name")
+        yield from field(
+            "Extra calories", "extra", "" if extra is None else f"{extra:g}"
+        )
+        yield from field(
+            "Weekdays", "weekdays", " ".join(weekdays_of(profile, self.old))
+        )
+        yield Label("Such as mon wed fri.", classes="help")
 
     def save(self) -> None:
         name = self.old or self.typed("name")
@@ -88,20 +86,19 @@ class TypeDialog(Form):
         set_type(self.store, name, number(self.typed("extra") or "0"), taken)
 
 
-class BreakDialog(Form):
+class BreakDialog(Form[None]):
     """A break's first and last days. Without one, it's a new one."""
 
     def __init__(self, store: Store, rest: Break | None) -> None:
         super().__init__()
         self.store, self.old = store, rest
 
-    def compose(self) -> ComposeResult:
+    def fields(self) -> ComposeResult:
         first, last = self.old or (dt.date.today(), "")
-        with Vertical(classes="question"):
-            yield Label("Change this break." if self.old else "Add a break.")
-            yield from field("First day", "first", str(first))
-            yield from field("Last day", "last", str(last))
-            yield from ending("Two weeks, if you leave the last day blank.")
+        yield Label("Change this break." if self.old else "Add a break.")
+        yield from field("First day", "first", str(first))
+        yield from field("Last day", "last", str(last))
+        yield Label("Two weeks, if you leave the last day blank.", classes="help")
 
     def save(self) -> None:
         first, last = self.typed("first"), self.typed("last")
@@ -113,33 +110,33 @@ class BreakDialog(Form):
         )
 
 
-class PastWeek(Form):
-    """The date to work out a week from. The week is in `found` once it's done."""
+class PastWeek(Form[ThisWeek]):
+    """The date to work out a week from. It closes with that week."""
 
-    found: ThisWeek
+    SAVE = "Work out ^S"
 
     def __init__(self, store: Store) -> None:
         super().__init__()
         self.store = store
 
-    def compose(self) -> ComposeResult:
-        with Vertical(classes="question"):
-            yield Label("Work out a past week, as if you'd asked then.")
-            yield from field("First day", "start")
-            yield from ending(
-                "It needs food on each of the 28 days before. Nothing is saved until "
-                "you've seen the targets.",
-                "Work out",
-            )
+    def fields(self) -> ComposeResult:
+        yield Label("Work out a past week, as if you'd asked then.")
+        yield from field("First day", "start")
+        yield Label(
+            "It needs food on each of the 28 days before. Nothing is saved until "
+            "you've seen the targets.",
+            classes="help",
+        )
 
-    def save(self) -> None:
+    def save(self) -> ThisWeek:
         start = not_in_future(read_date(self.typed("start")))
         records = self.store.read()
         if gaps := missing_for(records, start):
             raise ValueError(f"Log these first: {', '.join(gaps)}.")
-        self.found = past_week(records, start)
-        if needs := needed(self.found):
+        found = past_week(records, start)
+        if needs := needed(found):
             raise ValueError(needs[0])
+        return found
 
 
 class Editable(DataTable):
@@ -257,11 +254,8 @@ class Plan(Page):
         self.app.push_screen(Ask(question), remove)
 
     def action_past(self) -> None:
-        form = PastWeek(self.store)
-
-        def ask(done: bool | None) -> None:
-            week = form.found.offer if done else None
-            if not week:
+        def ask(found: ThisWeek | None) -> None:
+            if not found or not (week := found.offer):
                 return
 
             def save(yes: bool | None) -> None:
@@ -269,10 +263,9 @@ class Plan(Page):
                     self.store.save_target(week)
                     self.reload()
 
-            question = past(form.found, week)
-            self.app.push_screen(Ask(question), save)
+            self.app.push_screen(Ask(past(found, week)), save)
 
-        self.app.push_screen(form, ask)
+        self.app.push_screen(PastWeek(self.store), ask)
 
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
         self.open(event.data_table.id or "", event.row_key.value or "")

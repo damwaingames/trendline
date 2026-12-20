@@ -3,7 +3,7 @@
 from textual.app import ComposeResult
 from textual.containers import Horizontal, VerticalScroll
 from textual.events import DescendantFocus
-from textual.widgets import Button, Input, Label, Select
+from textual.widgets import Input, Label, Select
 
 from trendline.dialogs import Dialog
 from trendline.profile import HELP, Profile
@@ -11,13 +11,13 @@ from trendline.settings import CHOICES, SETTINGS, change_settings, show_setting
 from trendline.store import Store
 
 
-class SettingsDialog(Dialog):
+class SettingsDialog(Dialog[None]):
     def __init__(self, store: Store) -> None:
         super().__init__()
         self.store = store
         self.old = store.profile()
 
-    def compose(self) -> ComposeResult:
+    def fields(self) -> ComposeResult:
         with VerticalScroll(classes="dialog"):
             yield Label("Settings. Leave anything blank that you don't want to give.")
             for name, title in SETTINGS.items():
@@ -37,10 +37,6 @@ class SettingsDialog(Dialog):
                         yield Input(value, id=name, compact=True)
                 if name in HELP:
                     yield Label(HELP[name], id=f"help_{name}", classes="help")
-        yield Label(id="problem", markup=False)
-        with Horizontal(classes="buttons"):
-            yield Button("Save ^S", id="save", variant="primary")
-            yield Button("Cancel Esc", id="cancel")
 
     def on_descendant_focus(self, event: DescendantFocus) -> None:
         """Scrolling to a field stops before its help, so go on to that as well."""

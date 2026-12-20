@@ -98,18 +98,9 @@ DatePanel .extra Label {
     width: 100%;
 }
 
-.question Horizontal {
-    height: 3;
+.question .buttons {
     margin: 1 0 0 0;
-}
-
-.question Button {
-    margin: 0 1 0 0;
-}
-
-.question .field {
-    height: 1;
-    margin: 0;
+    padding: 0;
 }
 
 .question .field Label {

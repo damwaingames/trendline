@@ -12,12 +12,12 @@ from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import BindingType
 from textual.color import Color
-from textual.containers import Vertical, VerticalScroll
+from textual.containers import VerticalScroll
 from textual.widgets import DataTable, Label, OptionList
 
 from trendline.charts import open_chart
 from trendline.describe import LENGTHS, SOURCES, date_of, ends
-from trendline.dialogs import Form, Pick, ending, field
+from trendline.dialogs import Form, Pick, field
 from trendline.entries import BodyFat, Measurements
 from trendline.estimate import Estimate
 from trendline.page import Page, refill
@@ -265,19 +265,19 @@ class WhichScale(Pick[str]):
         self.dismiss(self.names[event.option_index])
 
 
-class RenameScale(Form):
+class RenameScale(Form[None]):
     def __init__(self, store: Store, name: str) -> None:
         super().__init__()
         self.store, self.old = store, name
 
-    def compose(self) -> ComposeResult:
-        with Vertical(classes="question"):
-            yield Label(f"Rename {self.old or UNNAMED}.", markup=False)
-            yield from field("New name", "name", self.old)
-            yield from ending(
-                "This changes its past readings too. After a reset, change the name in "
-                "settings instead, to start a new section."
-            )
+    def fields(self) -> ComposeResult:
+        yield Label(f"Rename {self.old or UNNAMED}.", markup=False)
+        yield from field("New name", "name", self.old)
+        yield Label(
+            "This changes its past readings too. After a reset, change the name in "
+            "settings instead, to start a new section.",
+            classes="help",
+        )
 
     def save(self) -> None:
         rename_scale(self.store, self.old, self.typed("name"))

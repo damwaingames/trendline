@@ -23,6 +23,7 @@ from trendline.entries import (
     read_date,
 )
 from trendline.profile import CM_PER, KG_PER
+from trendline.store import Store
 
 DAILY = (WeighIn, Food, Measurements)
 BODY_FAT = ("body_fat", "body_fat_method", "body_fat_device")
@@ -110,6 +111,36 @@ def read(path: Path) -> tuple[list[Entry], list[Unsourced], list[BodyFat]]:
             except ValueError as error:
                 raise FileProblem(f"{where}, row {line}: {explain(error)}") from None
     return list(entries.values()), sorted(unsourced), estimates
+
+
+class Changes(NamedTuple):
+    """What importing some entries would change. The saved ones are by their key."""
+
+    added: list[Entry]
+    # Saved entries with their blanks filled in.
+    filled: dict[tuple, Entry]
+    # Saved entries that differ, with the file's values in place of their own.
+    replaced: dict[tuple, Entry]
+
+
+def changes(entries: list[Entry], store: Store) -> Changes:
+    if len({entry.key for entry in entries}) < len(entries):
+        raise FileProblem(
+            "Two body fat readings on one day would have the same source. "
+            "Nothing was saved."
+        )
+    found = Changes([], {}, {})
+    for entry in entries:
+        old = store.find(entry)
+        if old is None:
+            found.added.append(entry)
+            continue
+        filled, replaced = old.onto(entry), entry.onto(old)
+        if filled != old:
+            found.filled[entry.key] = filled
+        if replaced != filled:
+            found.replaced[entry.key] = replaced
+    return found
 
 
 def _tables(path: Path) -> Iterator[tuple[str, str, list, Iterable]]:

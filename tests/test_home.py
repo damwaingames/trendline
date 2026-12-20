@@ -1,9 +1,8 @@
 import re
-from datetime import date, timedelta
 from itertools import pairwise
 
 import pytest
-from factories import accept, log_loss, log_readings, save_week
+from factories import accept, days_ago, log_loss, log_readings, save_week
 from textual.widgets import Input
 from textual.widgets._footer import FooterKey
 
@@ -11,10 +10,6 @@ from trendline.entries import BodyFat, Food, Measurements, WeighIn
 from trendline.home import Tile
 from trendline.profile import WEEKDAYS, WIDGETS, Profile
 from trendline.store import Store
-
-
-def days_ago(days):
-    return date.today() - timedelta(days=days)
 
 
 def tile(pilot, name):

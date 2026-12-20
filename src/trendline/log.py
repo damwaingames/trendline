@@ -7,11 +7,10 @@ from typing import ClassVar
 from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
-from textual.containers import Horizontal, Vertical
-from textual.widgets import Button, DataTable, Input, Label, OptionList
+from textual.widgets import DataTable, Input, Label, OptionList
 
 from trendline.describe import describe, describe_day, describe_fully, short_date
-from trendline.dialogs import Ask, Dialog, Pick
+from trendline.dialogs import Ask, Form, Pick
 from trendline.entries import KINDS, Entry, not_in_future, read_date
 from trendline.logging_dialogs import daily_dialog, measurements_dialog
 from trendline.page import DAY, Page, months_away
@@ -31,27 +30,19 @@ def with_missed(days: set[dt.date]) -> list[dt.date]:
     return filled
 
 
-class GoTo(Dialog):
-    """Asks for a date. It's in `day` once the dialog closes."""
+class GoTo(Form[dt.date]):
+    SAVE = "Go"
 
     def __init__(self, day: dt.date) -> None:
         super().__init__()
         self.day = day
 
-    def compose(self) -> ComposeResult:
-        with Vertical(classes="question"):
-            yield Label("Go to which date?")
-            yield Input(str(self.day), id="date", compact=True)
-            yield Label(id="problem", markup=False)
-            with Horizontal():
-                yield Button("Go", id="save", variant="primary")
-                yield Button("Cancel Esc", id="cancel")
+    def fields(self) -> ComposeResult:
+        yield Label("Go to which date?")
+        yield Input(str(self.day), id="date", compact=True)
 
-    def save(self) -> None:
-        self.day = not_in_future(read_date(self.query_one("#date", Input).value))
-
-    def on_input_submitted(self) -> None:
-        self.action_save()
+    def save(self) -> dt.date:
+        return not_in_future(read_date(self.typed("date")))
 
 
 class Remove(Pick[Entry]):
@@ -136,7 +127,9 @@ class Log(Page):
             nearest = min(self.days, key=lambda then: abs(then - day))
             self.query_one(DataTable).move_cursor(row=self.days.index(nearest))
 
-    def go_to(self, day: dt.date) -> None:
+    def go_to(self, day: dt.date | None) -> None:
+        if not day:
+            return
         if day in self.days:
             self.select(day)
         else:
@@ -144,10 +137,7 @@ class Log(Page):
             self.reload(day)
 
     def action_go_to(self) -> None:
-        dialog = GoTo(self.day)
-        self.app.push_screen(
-            dialog, lambda going: self.go_to(dialog.day) if going else None
-        )
+        self.app.push_screen(GoTo(self.day), self.go_to)
 
     def action_month(self, by: int) -> None:
         """Stops at each end, and at the next row if there's a long gap."""
