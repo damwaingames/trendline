@@ -89,7 +89,7 @@ Press 1 to 5 to switch screens, or click their names at the top.
 
 1. Home shows this week's targets and how you're doing. Press E to choose which widgets it shows.
 2. Charts shows how your weight, TDEE, food and measurements change over time. The left and right arrow keys move between charts.
-3. Body shows your measurements, and how your scale's body fat readings compare with your latest DEXA or estimate. To see estimated dress or bra sizes, set Dress sizes or Bra sizes to UK in settings.
+3. Body shows your measurements, and how your scale's body fat readings compare with your latest DEXA or estimate. To see estimated dress or bra sizes, set Dress sizes or Bra sizes in settings to a size system: UK, US or DE/NL for dresses, and UK, EU, US or AU/NZ for bras. Each comes from its own published chart, and a measurement past either end of its chart shows "no size" in place of the nearest size.
 4. Plan has your day types and breaks, and your calories for each day this week.
 5. Log has everything you've entered. Pick a day and press Enter to change it.
 
