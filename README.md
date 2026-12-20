@@ -89,9 +89,21 @@ Press 1 to 5 to switch screens, or click their names at the top.
 
 1. Home shows this week's targets and how you're doing. Press E to choose which widgets it shows.
 2. Charts shows how your weight, TDEE, food and measurements change over time. The left and right arrow keys move between charts.
-3. Body shows your measurements, and how your scale's body fat readings compare with your latest DEXA or estimate. To see estimated clothing sizes, set the sizes for each garment in settings to a size system: UK, US or DE/NL for dresses, UK, EU, US or AU/NZ for bras, in or EU for trousers (from waist), in or cm for shirts (from neck), and UK/US or EU for jackets (from chest). Each comes from its own published chart, and a measurement past either end of its chart shows "no size" in place of the nearest size.
+3. Body shows your measurements, and how your scale's body fat readings compare with your latest DEXA or estimate. It can also show clothing sizes.
 4. Plan has your day types and breaks, and your calories for each day this week.
 5. Log has everything you've entered. Pick a day and press Enter to change it.
+
+### Clothing sizes
+
+Body can show a size for each garment, worked out from your measurements. Each one is off until you choose a size system for it in settings, or on the command line, such as `trendline profile --trouser-size in`.
+
+- Dresses, from chest, waist and hip: UK, US or DE/NL.
+- Bras, from underbust and chest: UK, EU, US or AU/NZ.
+- Trousers, from waist: in or EU.
+- Shirts, from neck: in or cm.
+- Jackets, from chest: UK/US or EU.
+
+Each system comes from a published size chart. A measurement past either end of its chart shows "no size". Sizes are only a guide, because brands cut differently.
 
 ## Import your history
 

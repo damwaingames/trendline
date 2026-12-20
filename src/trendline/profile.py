@@ -4,6 +4,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validat
 
 from trendline.entries import Amount, Length, Percent, Weight, number
 from trendline.sizes import (
+    GARMENTS,
     BraSystem,
     DressSystem,
     JacketSystem,
@@ -39,11 +40,11 @@ HELP = {
     "advice is partly about your body making its own sex hormones, so it can be lower "
     "if yours come from medication.",
     "fibre": "Grams a day to aim for. Without one, home shows no target.",
-    "dress_size": "Shown on Body, worked out from chest, waist and hip.",
-    "bra_size": "Shown on Body, worked out from underbust and chest.",
-    "trouser_size": "Shown on Body, worked out from waist.",
-    "shirt_size": "Shown on Body, worked out from neck.",
-    "jacket_size": "Shown on Body, worked out from chest.",
+    **{
+        garment.setting: f"Shown on Body, worked out from {garment.worked_out_from}. "
+        "Only a guide: brands cut differently."
+        for garment in GARMENTS
+    },
 }
 
 
