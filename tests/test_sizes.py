@@ -466,6 +466,68 @@ def test_every_size_system_has_its_own_chart(systems, charts):
         ),
         pytest.param(SHIRT_SIZES, "cm", in_cm(waist=80), None, id="missing"),
         pytest.param(SHIRT_SIZES, "cm", in_cm(neck=52), "52", id="shirt cm up to 52"),
+        pytest.param(
+            TROUSER_SIZES, "EU", in_cm(waist=66), "40", id="trousers EU smallest"
+        ),
+        pytest.param(
+            TROUSER_SIZES,
+            "EU",
+            in_cm(waist=65.9),
+            OFF_CHART,
+            id="trousers EU under the chart",
+        ),
+        pytest.param(
+            TROUSER_SIZES,
+            "EU",
+            in_cm(waist=69.9),
+            "40",
+            id="trousers EU end of a 4 cm range",
+        ),
+        pytest.param(
+            TROUSER_SIZES,
+            "EU",
+            in_cm(waist=70),
+            "42",
+            id="trousers EU start of the next",
+        ),
+        pytest.param(
+            TROUSER_SIZES,
+            "EU",
+            in_cm(waist=89.9),
+            "50",
+            id="trousers EU last 4 cm range",
+        ),
+        pytest.param(
+            TROUSER_SIZES,
+            "EU",
+            in_cm(waist=90),
+            "52",
+            id="trousers EU first 5 cm range",
+        ),
+        pytest.param(
+            TROUSER_SIZES,
+            "EU",
+            in_cm(waist=94.9),
+            "52",
+            id="trousers EU end of a 5 cm range",
+        ),
+        pytest.param(
+            TROUSER_SIZES,
+            "EU",
+            in_cm(waist=95),
+            "54",
+            id="trousers EU start of the next 5 cm range",
+        ),
+        pytest.param(
+            TROUSER_SIZES, "EU", in_cm(waist=149.9), "74", id="trousers EU largest"
+        ),
+        pytest.param(
+            TROUSER_SIZES,
+            "EU",
+            in_cm(waist=150),
+            OFF_CHART,
+            id="trousers EU over the chart",
+        ),
     ],
 )
 def test_size_comes_from_one_measurement(sizes, system, taken, size):

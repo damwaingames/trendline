@@ -320,6 +320,17 @@ INCH_TROUSERS = length_chart(
     (71, 76, 81, 86, 91, 96, 101, 106),
     tuple(str(inches) for inches in range(28, 44, 2)),
 )
+# OTTO's men's trousers in regular sizes (Normalgrößen), https://www.otto.de/shoppages/groessentabellen_herren
+# EU 40 to 74 for a waist of 66-69 cm to 145-149 cm, in 4 cm ranges up to 50 and 5 cm
+# ranges from 52. The short and long fittings depend on leg length, so they're left out.
+EU_TROUSERS = length_chart(
+    waist,
+    CM,
+    rounded_down,
+    (66, 70, 74, 78, 82, 86, *range(90, 150, 5)),
+    tuple(str(size) for size in range(40, 76, 2)),
+)
+
 
 # Charles Tyrwhitt's shirt sizes, https://charlestyrwhitt.com/uk/sizing-guides
 # Collars 14.5 to 18 inches in half inches, then 19 and 20, each for a neck of that
@@ -347,7 +358,7 @@ EU_JACKETS = length_chart(chest, 2 * CM, halfway, tuple(range(40, 80, 2)))
 
 DressSystem = Literal["UK", "US", "DE/NL"]
 BraSystem = Literal["UK", "EU", "US", "AU/NZ"]
-TrouserSystem = Literal["in"]
+TrouserSystem = Literal["in", "EU"]
 ShirtSystem = Literal["in", "cm"]
 JacketSystem = Literal["UK/US", "EU"]
 # Each size system's own chart.
@@ -365,6 +376,7 @@ BRA_SIZES: dict[BraSystem, Sizes] = {
 
 TROUSER_SIZES: dict[TrouserSystem, Sizes] = {
     "in": partial(length_size, INCH_TROUSERS),
+    "EU": partial(length_size, EU_TROUSERS),
 }
 SHIRT_SIZES: dict[ShirtSystem, Sizes] = {
     "in": partial(length_size, INCH_SHIRTS),
