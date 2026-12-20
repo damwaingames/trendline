@@ -40,6 +40,13 @@ DatePanel {
     background: $boost;
 }
 
+/* With only one date, its fields go in two columns. */
+DatePanel:first-child:last-child {
+    layout: grid;
+    grid-size: 2;
+    grid-rows: 1;
+}
+
 /* Two dates side by side have less room for labels. */
 DatePanel:first-child:last-child .field Label {
     width: 22;

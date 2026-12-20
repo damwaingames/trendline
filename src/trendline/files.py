@@ -28,10 +28,19 @@ BODY_FAT = ("body_fat", "body_fat_method", "body_fat_device")
 AMOUNTS = [name for kind in DAILY for name in kind.model_fields if name != "date"]
 COLUMNS = ["date", *AMOUNTS, *BODY_FAT]
 
-# The only sheets read from a spreadsheet. Others repeat these or are calculated.
-# Micronutrients has dozens of columns, so the ones not stored here are skipped.
-SHEETS = ("Calories & Macros", "Micronutrients", "Scale Weight", "Measurements")
+# This one has dozens of columns, so the ones not stored here are skipped.
 MIXED_SHEET = "Micronutrients"
+BODY_SHEET = "Body Metrics"
+# The only sheets read from a spreadsheet. Others repeat these or are calculated.
+SHEETS = ("Calories & Macros", MIXED_SHEET, "Scale Weight", "Measurements", BODY_SHEET)
+# What the body sheet's headers mean here.
+BODY_NAMES = {
+    "Bust": "Chest",
+    "Chest": "Underbust",
+    "Hips": "Hip",
+    "Bicep": "Upper Arm",
+    "Visual Body Fat Assessment": "Body Fat",
+}
 ALIASES = {"calories_kcal": "kcal", "fiber_g": "fibre_g", "fat_percent": "body_fat"}
 CALCULATED = {
     "waist_to_hip_ratio",
@@ -63,12 +72,16 @@ class Column(NamedTuple):
     factor: float = 1
 
 
-def read(path: Path) -> tuple[list[Entry], list[Unsourced]]:
+def read(path: Path) -> tuple[list[Entry], list[Unsourced], list[BodyFat]]:
+    """The entries, the readings with no source, and the body sheet's estimates."""
     entries: dict[tuple, Entry] = {}
     unsourced: list[Unsourced] = []
-    for where, header, rows, skip_unknown in _tables(path):
+    estimates: list[BodyFat] = []
+    for where, title, header, rows in _tables(path):
         try:
-            columns = [_column(str(title or ""), skip_unknown) for title in header]
+            columns = [
+                _column(str(name or ""), title == MIXED_SHEET) for name in header
+            ]
             names = [column.name for column in columns if column and column.name]
             if "date" not in names:
                 raise ValueError("there's no date column")
@@ -84,7 +97,9 @@ def read(path: Path) -> tuple[list[Entry], list[Unsourced]]:
                     if key in seen:
                         raise ValueError(f"{item.date} is already in this file")
                     seen.add(key)
-                    if isinstance(item, Unsourced):
+                    if isinstance(item, Unsourced) and title == BODY_SHEET:
+                        estimates.append(BodyFat(method="eye", **item._asdict()))
+                    elif isinstance(item, Unsourced):
                         unsourced.append(item)
                     else:
                         other = entries.get(key, item)
@@ -93,11 +108,11 @@ def read(path: Path) -> tuple[list[Entry], list[Unsourced]]:
                         entries[key] = item.onto(other)
             except ValueError as error:
                 raise FileProblem(f"{where}, row {line}: {explain(error)}") from None
-    return list(entries.values()), sorted(unsourced)
+    return list(entries.values()), sorted(unsourced), estimates
 
 
-def _tables(path: Path) -> Iterator[tuple[str, list, Iterable, bool]]:
-    """Each table: its name, header and rows, and whether to skip unknown columns."""
+def _tables(path: Path) -> Iterator[tuple[str, str, list, Iterable]]:
+    """Each table: its name for errors, its sheet if it has one, header and rows."""
     if path.suffix.lower() == ".csv":
         try:
             with path.open(newline="", encoding="utf-8-sig") as file:
@@ -125,7 +140,23 @@ def _tables(path: Path) -> Iterator[tuple[str, list, Iterable, bool]]:
         where = f"{path.name}, {title}" if title else path.name
         if not rows:
             raise FileProblem(f"{where} is empty")
-        yield where, list(rows[0]), rows[1:], title == MIXED_SHEET
+        header = list(rows[0])
+        if title == BODY_SHEET:
+            header = _body_header(header, rows[1:])
+        yield where, title, header, rows[1:]
+
+
+def _body_header(header: list, rows: list) -> list[str]:
+    """The body sheet's header, with the names used here."""
+    titles = [str(title or "") for title in header]
+    names = BODY_NAMES
+    busts = [n for n, title in enumerate(titles) if title.startswith("Bust")]
+    if not any(_filled(row[n]) for row in rows for n in busts):
+        names = names | {"Bust": "Underbust", "Chest": "Chest"}
+    return [
+        re.sub("|".join(names), lambda found: names[found[0]], title)
+        for title in titles
+    ]
 
 
 def _column(title: str, skip_unknown: bool) -> Column | None:

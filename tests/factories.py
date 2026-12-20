@@ -46,6 +46,19 @@ def macrofactor(path: Path, weights: list[list], food: list[list]) -> Path:
     )
 
 
+def body_metrics(
+    path: Path, *rows: tuple[object, dict[str, float]], **sheets: list[list]
+) -> Path:
+    """A MacroFactor export. Each row is a date and its values by column."""
+    limbs = ("Ankle", "Bicep", "Calf", "Forearm", "Thigh", "Wrist")
+    names = ["Bust", "Chest", "Hips", "Neck", "Shoulders", "Waist"]
+    names += [f"{side} {limb}" for limb in limbs for side in ("Left", "Right")]
+    fat = "Visual Body Fat Assessment"
+    header = ["Date", *(f"{name} (in)" for name in names), f"{fat} (%)"]
+    table = [[on, *(row.get(name) for name in (*names, fat))] for on, row in rows]
+    return workbook(path, {"Body Metrics": [header, *table], **sheets})
+
+
 def person(
     seed: int,
     tdee: float,

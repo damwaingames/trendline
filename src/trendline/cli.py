@@ -797,10 +797,17 @@ def import_file(
 ) -> None:
     """Add entries from a MacroFactor export, a tracker spreadsheet or a CSV file."""
     with input_errors(), Store(ctx.obj) as store:
-        entries, unsourced = files.read(path)
+        entries, unsourced, estimates = files.read(path)
         known = {(fat.date, fat.low, fat.high) for fat in store.all(BodyFat)}
         if unsourced := [reading for reading in unsourced if reading not in known]:
             entries += ask_sources(unsourced, store.profile().scale)
+        if new := [fat for fat in estimates if store.find(fat) != fat]:
+            question = (
+                f"Add the file's visual body fat estimates ({len(new)} new)? "
+                "They can change your targets."
+            )
+            if typer.confirm(question):
+                entries += new
 
         if len({entry.key for entry in entries}) < len(entries):
             raise FileProblem(

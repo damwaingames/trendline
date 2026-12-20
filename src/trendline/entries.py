@@ -125,10 +125,16 @@ class Measurements(Entry):
     underbust_cm: Length | None = None
     left_upper_arm_cm: Length | None = None
     right_upper_arm_cm: Length | None = None
+    left_forearm_cm: Length | None = None
+    right_forearm_cm: Length | None = None
+    left_wrist_cm: Length | None = None
+    right_wrist_cm: Length | None = None
     left_thigh_cm: Length | None = None
     right_thigh_cm: Length | None = None
     left_calf_cm: Length | None = None
     right_calf_cm: Length | None = None
+    left_ankle_cm: Length | None = None
+    right_ankle_cm: Length | None = None
 
 
 KINDS: tuple[type[Entry], ...] = (WeighIn, BodyFat, Food, Measurements)

@@ -72,6 +72,8 @@ trendline import history.xlsx
 
 This reads a MacroFactor export (`.xlsx`) or a CSV file. Exports don't say where body fat readings came from, so it asks. It also asks before it replaces anything you've already logged.
 
+In MacroFactor's Body Metrics sheet, Bust becomes trendline's chest and Chest becomes underbust. If you never filled in Bust, Chest stays as chest. The sheet's visual body fat readings are saved as your own estimates. They can change your targets, so trendline asks before it adds them.
+
 ### CSV template
 
 Save this as `history.csv` and replace the numbers with your own:
@@ -87,7 +89,7 @@ Only `date` is required, written as `2026-01-31`. Leave out any column you don't
 
 - Weight can be `weight_lb` instead, and measurements can end in `_in` instead of `_cm`.
 - `body_fat` is a percentage or a range. `body_fat_method` is `scale`, `dexa` or `eye`, and `body_fat_device` is the name of the scale.
-- The other measurements are `abdomen`, `neck`, `shoulders`, `chest`, `underbust`, and `left_` and `right_` for `upper_arm`, `thigh` and `calf`.
+- The other measurements are `abdomen`, `neck`, `shoulders`, `chest`, `underbust`, and `left_` and `right_` for `upper_arm`, `forearm`, `wrist`, `thigh`, `calf` and `ankle`.
 
 A day can have more than one body fat reading. Give each extra one its own row with the same date.
 
