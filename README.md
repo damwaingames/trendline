@@ -70,9 +70,9 @@ trendline targets
 trendline import history.xlsx
 ```
 
-This reads a MacroFactor export (`.xlsx`) or a CSV file. Exports don't say where body fat readings came from, so it asks, once for each sheet that has some. It also asks before it replaces anything you've already logged.
+This reads a MacroFactor export (`.xlsx`) or a CSV file. Exports don't say where body fat readings came from, so it asks. It also asks before it replaces anything you've already logged.
 
-In MacroFactor's Body Metrics sheet, Bust becomes trendline's chest and Chest becomes underbust. If you never filled in Bust, Chest stays as chest.
+In MacroFactor's Body Metrics sheet, Bust becomes trendline's chest and Chest becomes underbust. If you never filled in Bust, Chest stays as chest. The sheet's visual body fat readings are saved as your own estimates. They can change your targets, so trendline asks before it adds them.
 
 ### CSV template
 
