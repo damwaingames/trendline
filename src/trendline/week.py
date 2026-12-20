@@ -190,47 +190,41 @@ def calories_on(day: dt.date, records: Records) -> int | None:
     return split(records.profile, start, given[week].kcal, records.changed)[ahead].kcal
 
 
-def this_week(records: Records, today: dt.date) -> ThisWeek:
-    given = records.given
-    profile, rest = phase_on(records, today)
-    missing = missing_settings(profile)
-    history, has_tdee = read_trend(records)
-
-    saved = offer = None
-    week = week_of(today, given)
-    if week and history:
-        saved = given[week]
-    if (
-        not missing
-        and has_tdee
-        and (
-            saved is None
-            or (today - saved.start).days >= 7
-            or outdated(saved, profile, records.changed)
-        )
-    ):
-        offer = plan_week(records, history, today)
-    before = saved
-    if saved and not offer:
-        week = week_of(saved.start - dt.timedelta(days=1), given)
-        before = given[week] if week else None
+def week_at(records: Records, day: dt.date, until: dt.date = dt.date.max) -> ThisWeek:
+    """Where things stand on a day, before its targets. The trend stops at `until`."""
+    profile, rest = phase_on(records, day)
+    history, has_tdee = read_trend(records, until)
     return ThisWeek(
-        today,
+        day,
         records,
         profile,
         history,
         has_tdee,
-        missing,
-        readings_by(records, today),
+        missing_settings(profile),
+        [fat for fat in records.body_fat if fat.date <= day],
         rest,
-        saved,
-        offer,
-        before,
     )
 
 
-def readings_by(records: Records, day: dt.date) -> list[BodyFat]:
-    return [fat for fat in records.body_fat if fat.date <= day]
+def this_week(records: Records, today: dt.date) -> ThisWeek:
+    given = records.given
+    found = week_at(records, today)
+
+    saved = offer = None
+    week = week_of(today, given)
+    if week and found.history:
+        saved = given[week]
+    if not found.needs and (
+        saved is None
+        or (today - saved.start).days >= 7
+        or outdated(saved, found.profile, records.changed)
+    ):
+        offer = plan_week(records, found.history, today)
+    before = saved
+    if saved and not offer:
+        week = week_of(saved.start - dt.timedelta(days=1), given)
+        before = given[week] if week else None
+    return replace(found, saved=saved, offer=offer, before=before)
 
 
 def missing_for(records: Records, start: dt.date) -> list[str]:
@@ -246,23 +240,10 @@ def missing_for(records: Records, start: dt.date) -> list[str]:
 
 def past_week(records: Records, start: dt.date) -> ThisWeek:
     """Work out the week from a past date, with only what was logged by then."""
-    profile, rest = phase_on(records, start)
-    missing = missing_settings(profile)
-    history, has_tdee = read_trend(records, start)
-    offer = None
-    if history and not missing:
-        offer = plan_week(records, history, start, start)
-    return ThisWeek(
-        start,
-        records,
-        profile,
-        history,
-        has_tdee,
-        missing,
-        readings_by(records, start),
-        rest,
-        offer=offer,
-    )
+    found = week_at(records, start, until=start)
+    if found.needs:
+        return found
+    return replace(found, offer=plan_week(records, found.history, start, start))
 
 
 def outdated(week: Week, profile: Profile, changed: dict[dt.date, str]) -> bool:
