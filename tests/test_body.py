@@ -1,12 +1,14 @@
 from datetime import timedelta
+from typing import get_args
 
 import pytest
 from factories import JAN, days_ago, in_inches, reading, scale_reading, steady_loss
 from textual.widgets import DataTable
 
-from trendline.body import bra_size, compare_scales, dress_size, scale_lines
+from trendline.body import compare_scales, scale_lines
 from trendline.entries import BodyFat, Measurements, WeighIn
 from trendline.profile import Profile
+from trendline.sizes import BRA_SIZES, DRESS_SIZES, BraSystem, DressSystem
 from trendline.store import Store
 
 
@@ -55,7 +57,7 @@ def test_ratios_are_worked_out_and_a_row_opens_its_chart(drive, data_dir):
 def test_dress_size_is_the_largest_of_chest_waist_and_hip(chest, waist, hip, size):
     taken = {"chest": chest, "waist": waist, "hip": hip}
     known = {name: inches for name, inches in taken.items() if inches}
-    assert dress_size(in_inches(**known)) == size
+    assert DRESS_SIZES["UK"](in_inches(**known)) == size
 
 
 @pytest.mark.parametrize(
@@ -74,32 +76,53 @@ def test_bra_size_is_the_underbust_and_how_much_more_the_chest_is(
 ):
     taken = {"underbust": underbust, "chest": chest}
     known = {name: inches for name, inches in taken.items() if inches}
-    assert bra_size(in_inches(**known)) == size
+    assert BRA_SIZES["UK"](in_inches(**known)) == size
 
 
-def test_sizes_are_off_until_turned_on_then_stay_on(drive, settled, data_dir):
+@pytest.mark.parametrize(
+    ("systems", "charts"),
+    [
+        pytest.param(DressSystem, DRESS_SIZES, id="dress"),
+        pytest.param(BraSystem, BRA_SIZES, id="bra"),
+    ],
+)
+def test_every_size_system_has_its_own_chart(systems, charts):
+    assert set(get_args(systems)) <= set(charts)
+
+
+def test_each_garment_is_shown_once_its_size_system_is_chosen(run, drive, data_dir):
+    with Store(data_dir) as store:
+        for n, chest in ((30, 42), (3, 38)):
+            lengths = in_inches(chest=chest, waist=31, hip=41, underbust=34)
+            store.save(lengths.model_copy(update={"date": days_ago(n)}))
+    result = run("profile", "--dress-size", "UK")
+    assert result.exit_code == 0, result.output
+
+    async def look(pilot):
+        await pilot.press("3")
+        rows = table(pilot)
+        assert rows["Dress size (UK)"][:3] == ["14", "from 18", "from 18"]
+        assert not [name for name in rows if "Bra" in name]
+
+    drive(look)
+
+
+def test_bra_sizes_are_turned_on_in_settings(drive, settled, data_dir):
     with Store(data_dir) as store:
         for n, chest in ((30, 42), (3, 38)):
             lengths = in_inches(chest=chest, waist=31, hip=41, underbust=34)
             store.save(lengths.model_copy(update={"date": days_ago(n)}))
 
     async def turn_on(pilot):
-        await pilot.press("3")
-        before = table(pilot)
-        await pilot.press("down", "down", "down", "z")
-        assert len(table(pilot)) == len(before) + 2
-        listed = pilot.app.screen.query_one(DataTable)
-        assert listed.get_row_at(listed.cursor_row)[0] == "Waist"
-
-    async def look(pilot):
+        await pilot.press("s")
+        pilot.app.screen.query_one("#bra_size").value = "UK"
+        await pilot.press("ctrl+s")
         await pilot.press("3")
         rows = table(pilot)
-        ((dress, *_),) = [cells for name, cells in rows.items() if "Dress" in name]
-        ((bra, *_),) = [cells for name, cells in rows.items() if "Bra" in name]
-        assert (dress, bra) == ("14", "34D")
+        assert rows["Bra size (UK)"][0] == "34D"
+        assert not [name for name in rows if "Dress" in name]
 
     drive(turn_on)
-    drive(look)
 
 
 def test_a_scale_that_never_moves_barely_moved():

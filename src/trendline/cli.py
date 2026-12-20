@@ -400,6 +400,8 @@ def edit_profile(
         typer.Option(help=HELP["fat_floor"]),
     ] = None,
     fibre: Annotated[str | None, typer.Option(help=HELP["fibre"])] = None,
+    dress_size: Annotated[str | None, choice_option("dress_size")] = None,
+    bra_size: Annotated[str | None, choice_option("bra_size")] = None,
 ) -> None:
     """Show your settings, or change the ones you give.
 

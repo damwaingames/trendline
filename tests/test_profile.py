@@ -1,3 +1,5 @@
+import pytest
+
 from trendline.store import Store
 
 
@@ -36,3 +38,23 @@ def test_a_rejected_value_says_which_setting_it_was_for(run):
 
     assert result.exit_code != 0
     assert "Age" in result.output
+
+
+@pytest.mark.parametrize(
+    ("saved", "sizes"),
+    [
+        pytest.param('{"age": 40, "sizes": true}', ("UK", "UK"), id="on"),
+        pytest.param('{"age": 40, "sizes": false}', ("off", "off"), id="off"),
+        pytest.param('{"age": 40}', ("off", "off"), id="never set"),
+    ],
+)
+def test_sizes_saved_as_one_setting_load_as_one_for_each_garment(
+    run, data_dir, saved, sizes
+):
+    with Store(data_dir) as store, store._db:
+        store._db.execute("INSERT INTO profile VALUES (1, ?)", [saved])
+
+    settings = shown(run("profile"))
+
+    assert (settings["Dress sizes"], settings["Bra sizes"]) == sizes
+    assert settings["Age"] == "40"
