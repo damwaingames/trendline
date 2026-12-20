@@ -225,6 +225,28 @@ def test_the_version_is_at_the_right_of_the_bottom_line(drive, settled, run):
     drive(steps)
 
 
+def test_typing_a_date_never_loads_another_day_on_the_way(drive, settled, data_dir):
+    second, twentieth = date(2025, 12, 2), date(2025, 12, 20)
+    with Store(data_dir) as store:
+        store.save(
+            WeighIn(date=second, weight_kg=80), WeighIn(date=twentieth, weight_kg=79)
+        )
+
+    async def steps(pilot):
+        await pilot.press("l")
+        pilot.app.screen.query_one("#weighed", Input).focus()
+        await pilot.press("end", *["backspace"] * 10)
+        shown = []
+        for key in str(twentieth):
+            await pilot.press("minus" if key == "-" else key)
+            await pilot.pause()
+            shown.append(pilot.app.screen.query_one("#weight", Input).value)
+        assert dates(pilot)[0] == str(twentieth)
+        assert shown == [""] * 9 + ["79"]
+
+    drive(steps)
+
+
 def test_the_measuring_dialog_fits_at_80x24(drive, settled):
     async def steps(pilot):
         await pilot.press("5", "m")
@@ -246,6 +268,7 @@ def test_the_measuring_dialog_fits_at_80x24(drive, settled):
         pytest.param({"fat_dexa": "130"}, id="impossible body fat"),
         pytest.param({"weighed": "2999-01-01"}, id="future"),
         pytest.param({"weighed": "2026-1-"}, id="half a date"),
+        pytest.param({"weighed": "20260105"}, id="date without dashes"),
     ],
 )
 def test_a_mistake_keeps_the_dialog_open_and_saves_nothing(

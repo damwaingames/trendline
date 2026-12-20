@@ -12,7 +12,7 @@ from textual.widgets import DataTable, Label, OptionList
 
 from trendline.describe import short_date
 from trendline.dialogs import Ask, Form, Pick, ending, field
-from trendline.entries import not_in_future, number
+from trendline.entries import not_in_future, number, read_date
 from trendline.page import DAY, Page, refill
 from trendline.planning import (
     remove_type,
@@ -140,13 +140,6 @@ class PastWeek(Form):
         self.found = past_week(records, start)
         if needs := needed(self.found):
             raise ValueError(needs[0])
-
-
-def read_date(text: str) -> dt.date:
-    try:
-        return dt.date.fromisoformat(text)
-    except ValueError:
-        raise ValueError(f"Give a date like 2026-01-31, not {text!r}.") from None
 
 
 class Editable(DataTable):

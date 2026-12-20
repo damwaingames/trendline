@@ -20,6 +20,7 @@ from trendline.entries import (
     explain,
     number,
     percent_range,
+    read_date,
 )
 from trendline.profile import CM_PER, KG_PER
 
@@ -226,10 +227,7 @@ def _filled(cell: object) -> bool:
 def _day(cell: object) -> dt.date:
     if isinstance(cell, dt.datetime):
         return cell.date()
-    try:
-        return dt.datetime.strptime(str(cell).strip(), "%Y-%m-%d").date()
-    except ValueError:
-        raise ValueError(f"{cell} isn't a date like 2026-01-31") from None
+    return read_date(str(cell))
 
 
 def write(path: Path, entries: Iterable[Entry]) -> None:

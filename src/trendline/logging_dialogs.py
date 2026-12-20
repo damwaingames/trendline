@@ -20,8 +20,10 @@ from trendline.entries import (
     Food,
     Measurements,
     WeighIn,
+    not_in_future,
     number,
     percent_range,
+    read_date,
 )
 from trendline.page import DAY
 from trendline.planning import scale_names
@@ -151,14 +153,15 @@ class DatePanel(Vertical):
         if event.input.id != self.date_id:
             return
         try:
-            day = WeighIn(date=dt.date.fromisoformat(event.value)).date
+            day = not_in_future(read_date(event.value))
         except ValueError:
             return
         if day != self.day:
             self.post_message(self.Moved(self, day))
 
     def changes(self) -> list[Entry]:
-        day = dt.date.fromisoformat(self.query_one(f"#{self.date_id}", Input).value)
+        typed = self.query_one(f"#{self.date_id}", Input).value
+        day = not_in_future(read_date(typed))
         changed: dict[tuple, Entry] = {}
         for box in self.boxes:
             blank = box.entry(date=day)

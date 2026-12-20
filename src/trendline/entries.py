@@ -1,6 +1,7 @@
 """The raw records a person logs. Always metric, whatever units they type."""
 
 import datetime as dt
+from contextlib import suppress
 from typing import Annotated, ClassVar, Literal, Self
 
 from pydantic import (
@@ -36,6 +37,16 @@ def explain(error: ValueError) -> str:
     first = error.errors()[0]
     name = " ".join(str(part) for part in first["loc"])
     return f"{name}: {first['msg']}" if name else first["msg"]
+
+
+def read_date(text: str) -> dt.date:
+    """Only a date written in full. Python also reads 20260131 and 2026-W05-6."""
+    text = text.strip()
+    with suppress(ValueError):
+        day = dt.date.fromisoformat(text)
+        if str(day) == text:
+            return day
+    raise ValueError(f"Give a date like 2026-01-31, not {text!r}.")
 
 
 def not_in_future(day: dt.date) -> dt.date:
