@@ -281,6 +281,28 @@ def test_the_report_compares_the_actual_rate_with_the_target(drive, cutting, dat
     drive(steps)
 
 
+@pytest.mark.parametrize(
+    ("first", "covers"),
+    [
+        pytest.param(60, "4 weeks", id="more than 4 weeks"),
+        pytest.param(28, "4 weeks", id="exactly 4 weeks"),
+        pytest.param(27, "27 days", id="a day short"),
+        pytest.param(1, "1 day", id="one day"),
+    ],
+)
+def test_the_report_says_how_long_the_rate_covers(
+    drive, settled, data_dir, first, covers
+):
+    with Store(data_dir) as store:
+        store.save(*(WeighIn(date=days_ago(n), weight_kg=80) for n in (0, first)))
+
+    async def steps(pilot):
+        heading = report(pilot).partition("RATE")[2].splitlines()[0]
+        assert heading.lower().endswith(f" {covers}")
+
+    drive(steps)
+
+
 def test_the_report_counts_weeks_since_the_last_break(drive, cutting, run):
     run("breaks", "add", days_ago(64 + 13))
     run("breaks", "add", days_ago(-20), "--until", days_ago(-33))

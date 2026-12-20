@@ -2,10 +2,12 @@
 
 import datetime as dt
 from calendar import monthrange
+from importlib.metadata import version
 
 from textual.app import ComposeResult
 from textual.containers import Horizontal
 from textual.screen import Screen
+from textual.widget import Widget
 from textual.widgets import DataTable, Footer, Label
 
 from trendline.store import Store
@@ -35,6 +37,22 @@ def refill(table: DataTable, columns: list[str], rows: list[tuple]) -> None:
         table.move_cursor(row=min(place, len(rows) - 1))
 
 
+class Version(Widget):
+    """The version, or nothing if there isn't room for all of it."""
+
+    def render(self) -> str:
+        text = f"v{version('trendline')}"
+        return text if len(text) <= self.size.width else ""
+
+
+class Keys(Footer):
+    """The footer, with the version in the space after the keys."""
+
+    def compose(self) -> ComposeResult:
+        yield from super().compose()
+        yield Version()
+
+
 class Page(Screen[None]):
     """One of the app's main screens, under the bar that switches between them."""
 
@@ -52,7 +70,7 @@ class Page(Screen[None]):
                 )
             yield Label(self.sub_title or "", id="hint", markup=False)
         yield from self.contents()
-        yield Footer(show_command_palette=False)
+        yield Keys(show_command_palette=False)
 
     def contents(self) -> ComposeResult:
         raise NotImplementedError
