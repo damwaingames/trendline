@@ -22,7 +22,7 @@ from trendline.estimate import Estimate
 from trendline.page import Page, refill
 from trendline.planning import rename_scale, scale_names
 from trendline.profile import Profile
-from trendline.sizes import GARMENTS, Sizes
+from trendline.sizes import GARMENTS, OFF_CHART, Sizes
 from trendline.stats import NO_WEIGHT, TITLES, Measured, read_measured
 from trendline.store import Store
 from trendline.targets import latest_reading, lean_at, weight_on
@@ -197,9 +197,13 @@ def size_cells(
     if not found:
         return "", "", "", needs
     day, now = found[-1]
+    latest = "no size" if now is OFF_CHART else now
     if len(found) == 1:
-        return now, "", "", date_of(day)
-    return now, f"from {found[-2][1]}", f"from {found[0][1]}", date_of(day)
+        return latest, "", "", date_of(day)
+    last, first = (
+        "" if was is OFF_CHART else f"from {was}" for _, was in (found[-2], found[0])
+    )
+    return latest, last, first, date_of(day)
 
 
 type SizeRow = tuple[str, str, str, str, str, str]

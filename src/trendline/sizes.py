@@ -2,6 +2,7 @@
 
 from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Mapping
+from enum import Enum, auto
 from functools import partial
 from itertools import pairwise
 from math import floor, inf
@@ -13,35 +14,88 @@ INCH = 2.54
 CM = 1.0
 
 
+class Off(Enum):
+    CHART = auto()
+
+
+# Past either end of a chart.
+OFF_CHART = Off.CHART
+
+type Sizes = Callable[[Measurements], str | Off | None]
+type Rows = tuple[tuple[str, tuple[float, float, float]], ...]
+
+
+class Steps(NamedTuple):
+    """Sizes in order, with one more edge than sizes: a size runs between two edges.
+
+    A length on an edge belongs to the size above it, or below it when on_top.
+    """
+
+    edges: tuple[float, ...]
+    sizes: tuple[str, ...]
+    on_top: bool = False
+
+
+def step(length: float, steps: Steps) -> int:
+    """The size's place in steps.sizes: -1 below the first, len(sizes) above the last."""
+    find = bisect_left if steps.on_top else bisect_right
+    return find(steps.edges, length) - 1
+
+
 class DressChart(NamedTuple):
     cm_per_unit: float
-    # Each size's bust, waist and hip, smallest size first.
-    rows: tuple[tuple[str, tuple[float, float, float]], ...]
+    # Bust, waist and hip, sharing the same sizes.
+    lengths: tuple[Steps, Steps, Steps]
+
+
+def least_sizes(cm_per_unit: float, rows: Rows) -> DressChart:
+    """From the least bust, waist and hip for each size, with no top end."""
+    sizes = tuple(size for size, _ in rows)
+    columns = zip(*(lengths for _, lengths in rows), strict=True)
+    bust, waist, hip = (Steps((*column, inf), sizes) for column in columns)
+    return DressChart(cm_per_unit, (bust, waist, hip))
+
+
+def halfway(printed: tuple[float, ...]) -> tuple[float, ...]:
+    """Edges halfway between printed values, and half a step past the first and last."""
+    ends = (2 * printed[0] - printed[1], *printed, 2 * printed[-1] - printed[-2])
+    return tuple((low + high) / 2 for low, high in pairwise(ends))
+
+
+def nearest_sizes(cm_per_unit: float, rows: Rows) -> DressChart:
+    """From each size's printed bust, waist and hip, choosing the nearest."""
+    sizes = tuple(size for size, _ in rows)
+    columns = zip(*(lengths for _, lengths in rows), strict=True)
+    bust, waist, hip = (Steps(halfway(column), sizes) for column in columns)
+    return DressChart(cm_per_unit, (bust, waist, hip))
 
 
 # The least chest, waist and hip for each UK dress size, in inches.
-UK_DRESSES = {
-    "6": (0, 0, 0),
-    "8": (31.5, 24.5, 34.5),
-    "10": (33.5, 26.5, 36.5),
-    "12": (35.5, 28.5, 38.5),
-    "14": (37.5, 30.5, 40.5),
-    "16": (39.5, 32.5, 42.5),
-    "18": (41.75, 34.75, 44.75),
-    "20": (44.25, 37.25, 47.25),
-    "22": (46.75, 39.75, 49.75),
-    "24": (49.25, 42.25, 52.25),
-    "26": (51.75, 44.75, 54.75),
-    "28": (54.25, 47.25, 57.25),
-    "30": (56.75, 49.75, 59.75),
-    "32": (59.25, 52.25, 62.25),
-}
+UK_DRESSES = least_sizes(
+    INCH,
+    (
+        ("6", (0, 0, 0)),
+        ("8", (31.5, 24.5, 34.5)),
+        ("10", (33.5, 26.5, 36.5)),
+        ("12", (35.5, 28.5, 38.5)),
+        ("14", (37.5, 30.5, 40.5)),
+        ("16", (39.5, 32.5, 42.5)),
+        ("18", (41.75, 34.75, 44.75)),
+        ("20", (44.25, 37.25, 47.25)),
+        ("22", (46.75, 39.75, 49.75)),
+        ("24", (49.25, 42.25, 52.25)),
+        ("26", (51.75, 44.75, 54.75)),
+        ("28", (54.25, 47.25, 57.25)),
+        ("30", (56.75, 49.75, 59.75)),
+        ("32", (59.25, 52.25, 62.25)),
+    ),
+)
 
 
 # Madewell's dress size chart, https://www.madewell.com/dresses-SizeChart.html.
 # Bust, waist and hip in inches, smallest size first, as printed: 00 has two rows.
 # 18 is printed twice too, as XXL and 1X with the same measurements, so it's here once.
-US_DRESSES = DressChart(
+US_DRESSES = nearest_sizes(
     INCH,
     (
         ("00", (31, 24, 34)),
@@ -67,7 +121,7 @@ US_DRESSES = DressChart(
 # The DOB size table for women's clothing (Damenoberbekleidung), from the 1994
 # measurement survey, as published by Europa-Lehrmittel: https://www.europa-lehrmittel.de/media/dc/ce/g0/1756301265/DOB%20Groentabelle%201994%20+%20Internationale.pdf
 # Bust, waist and hip in cm, smallest size first.
-DE_DRESSES = DressChart(
+DE_DRESSES = nearest_sizes(
     CM,
     (
         ("32", (76, 62, 86)),
@@ -99,47 +153,19 @@ def in_unit(cm_per_unit: float, *lengths: float | None) -> list[float] | None:
     return known if len(known) == len(lengths) else None
 
 
-type Sizes = Callable[[Measurements], str | None]
+def dress_size(chart: DressChart, taken: Measurements) -> str | Off | None:
+    """The size for the largest of chest, waist and hip.
 
-OFF_CHART = "no size"
-
-
-def row_for(length: float, column: list[float]) -> int:
-    """The row it's nearest, going up when halfway. -1 or len past either end.
-
-    The ends reach half a step further than the first and last rows.
+    Off the chart if any is past the top, or all three are below the bottom.
     """
-    ends = [2 * column[0] - column[1], *column, 2 * column[-1] - column[-2]]
-    edges = [(low + high) / 2 for low, high in pairwise(ends)]
-    if length < edges[0]:
-        return -1
-    return min(bisect_right(edges, length) - 1, len(column))
-
-
-def nearest_dress_size(chart: DressChart, taken: Measurements) -> str | None:
-    """The size whose measurements are nearest the largest of the three."""
     found = in_unit(chart.cm_per_unit, taken.chest_cm, taken.waist_cm, taken.hip_cm)
     if not found:
         return None
-    rows = chart.rows
+    sizes = chart.lengths[0].sizes
     place = max(
-        row_for(length, [row[1][n] for row in rows]) for n, length in enumerate(found)
+        step(length, steps) for length, steps in zip(found, chart.lengths, strict=True)
     )
-    return rows[place][0] if 0 <= place < len(rows) else OFF_CHART
-
-
-def dress_size(
-    chart: dict[str, tuple[float, float, float]], taken: Measurements
-) -> str | None:
-    """The size that fits the largest of the three, from the least of each for a size."""
-    found = in_unit(INCH, taken.chest_cm, taken.waist_cm, taken.hip_cm)
-    if not found:
-        return None
-    return [
-        size
-        for size, least in chart.items()
-        if any(length >= limit for length, limit in zip(found, least, strict=True))
-    ][-1]
+    return sizes[place] if 0 <= place < len(sizes) else OFF_CHART
 
 
 def uk_bra_size(taken: Measurements) -> str | None:
@@ -152,24 +178,6 @@ def uk_bra_size(taken: Measurements) -> str | None:
     return f"{2 * floor(under / 2 + 0.5)}{UK_CUPS[cup]}"
 
 
-class Steps(NamedTuple):
-    """Sizes in order, with one more edge than sizes: a size runs between two edges.
-
-    A length on an edge belongs to the size above it, or below it when on_top.
-    """
-
-    edges: tuple[float, ...]
-    sizes: tuple[str, ...]
-    on_top: bool = False
-
-
-def step(length: float, steps: Steps) -> str | None:
-    """The size it falls in, or None past either end."""
-    find = bisect_left if steps.on_top else bisect_right
-    place = find(steps.edges, length) - 1
-    return steps.sizes[place] if 0 <= place < len(steps.sizes) else None
-
-
 class BraChart(NamedTuple):
     cm_per_unit: float
     # By underbust, and then by how much more the chest is.
@@ -177,14 +185,16 @@ class BraChart(NamedTuple):
     cups: Steps
 
 
-def bra_size(chart: BraChart, taken: Measurements) -> str | None:
+def bra_size(chart: BraChart, taken: Measurements) -> str | Off | None:
     found = in_unit(chart.cm_per_unit, taken.underbust_cm, taken.chest_cm)
     if not found:
         return None
     under, chest = found
     band = step(under, chart.bands)
     cup = step(round(chest - under, 3), chart.cups)
-    return f"{band}{cup}" if band and cup else OFF_CHART
+    if not (0 <= band < len(chart.bands.sizes) and 0 <= cup < len(chart.cups.sizes)):
+        return OFF_CHART
+    return f"{chart.bands.sizes[band]}{chart.cups.sizes[cup]}"
 
 
 # EN 13402, as explained by Mobilefish: https://www.mobilefish.com/popupwindow/en13402_pictogram_help_all.php?help=cup
@@ -245,8 +255,8 @@ BraSystem = Literal["UK", "EU", "US", "AU/NZ"]
 # Each size system's own chart.
 DRESS_SIZES: dict[DressSystem, Sizes] = {
     "UK": partial(dress_size, UK_DRESSES),
-    "US": partial(nearest_dress_size, US_DRESSES),
-    "DE/NL": partial(nearest_dress_size, DE_DRESSES),
+    "US": partial(dress_size, US_DRESSES),
+    "DE/NL": partial(dress_size, DE_DRESSES),
 }
 BRA_SIZES: dict[BraSystem, Sizes] = {
     "UK": uk_bra_size,

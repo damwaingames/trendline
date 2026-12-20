@@ -381,11 +381,11 @@ def test_size_systems_can_be_typed_in_any_case(run, drive, data_dir):
     drive(look)
 
 
-def test_sizes_off_the_chart_fit_on_body_at_80_columns(drive, data_dir):
+def test_sizes_off_the_chart_are_worded_on_body_at_80_columns(drive, data_dir):
     with Store(data_dir) as store:
         store.save_profile(Profile(dress_size="DE/NL", bra_size="AU/NZ"))
         for n, (underbust, chest, waist, hip) in enumerate(
-            [(60, 70, 58, 80), (110, 150, 140, 150), (80, 100, 75, 100)]
+            [(60, 70, 58, 80), (80, 100, 140, 100), (110, 100, 75, 100)]
         ):
             store.save(
                 Measurements(
@@ -400,7 +400,9 @@ def test_sizes_off_the_chart_fit_on_body_at_80_columns(drive, data_dir):
     async def look(pilot):
         await pilot.press("3")
         await pilot.pause()
-        assert table(pilot)["Dress size (DE/NL)"][2] == f"from {OFF_CHART}"
+        rows = table(pilot)
+        assert rows["Dress size (DE/NL)"][:3] == ["44", "", ""]
+        assert rows["Bra size (AU/NZ)"][:3] == ["no size", "from 14D", ""]
         assert pilot.app.screen.query_one(DataTable).virtual_size.width <= 80
 
     drive(look)
