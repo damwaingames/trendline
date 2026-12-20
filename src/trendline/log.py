@@ -7,10 +7,10 @@ from typing import ClassVar
 from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
-from textual.widgets import DataTable, Input, Label, OptionList
+from textual.widgets import DataTable, Label
 
 from trendline.describe import describe, describe_day, describe_fully, short_date
-from trendline.dialogs import Ask, Form, Pick
+from trendline.dialogs import Ask, Form, FormInput, Pick
 from trendline.entries import KINDS, Entry, not_in_future, read_date
 from trendline.logging_dialogs import daily_dialog, measurements_dialog
 from trendline.page import DAY, Page, months_away
@@ -39,7 +39,7 @@ class GoTo(Form[dt.date]):
 
     def fields(self) -> ComposeResult:
         yield Label("Go to which date?")
-        yield Input(str(self.day), id="date", compact=True)
+        yield FormInput(str(self.day), id="date", compact=True)
 
     def save(self) -> dt.date:
         return not_in_future(read_date(self.typed("date")))
@@ -55,10 +55,8 @@ class Remove(Pick[Entry]):
         )
         self.day, self.entries, self.profile = day, entries, profile
 
-    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
-        if self.app.screen is not self:
-            return
-        entry = self.entries[event.option_index]
+    def action_pick(self, place: int) -> None:
+        entry = self.entries[place]
         details = describe_fully(entry, self.profile)
 
         def answered(yes: bool | None) -> None:
@@ -66,7 +64,7 @@ class Remove(Pick[Entry]):
                 self.dismiss(entry)
 
         question = f"Remove {details} from {short_date(self.day)}?"
-        self.app.push_screen(Ask(question), answered)
+        self.after_presses(lambda: self.app.push_screen(Ask(question), answered))
 
 
 class Log(Page):

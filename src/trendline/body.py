@@ -13,7 +13,7 @@ from textual.app import ComposeResult
 from textual.binding import BindingType
 from textual.color import Color
 from textual.containers import VerticalScroll
-from textual.widgets import DataTable, Label, OptionList
+from textual.widgets import DataTable, Label
 
 from trendline.charts import open_chart
 from trendline.describe import LENGTHS, SOURCES, date_of, ends
@@ -261,8 +261,8 @@ class WhichScale(Pick[str]):
         super().__init__("Rename which scale?", [name or UNNAMED for name in names])
         self.names = names
 
-    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
-        self.dismiss(self.names[event.option_index])
+    def action_pick(self, place: int) -> None:
+        self.dismiss(self.names[place])
 
 
 class RenameScale(Form[None]):

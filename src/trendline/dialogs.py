@@ -2,19 +2,85 @@
 
 from collections.abc import Callable
 from time import monotonic
-from typing import ClassVar
+from typing import ClassVar, Self
 
 from textual.app import ComposeResult
+from textual.await_complete import AwaitComplete
 from textual.binding import BindingType
 from textual.containers import Horizontal, Vertical, VerticalScroll
-from textual.events import Click
+from textual.events import Click, Key
 from textual.screen import ModalScreen
+from textual.widget import Widget
 from textual.widgets import Button, Input, Label, OptionList
 
 from trendline.entries import explain
 
 
-class Ask(ModalScreen[bool]):
+class Popup[T](ModalScreen[T]):
+    """Opens over another screen. It ignores any presses after the one that closes it."""
+
+    waiting = False
+
+    @property
+    def ready(self) -> bool:
+        return self.is_active and not self.waiting
+
+    def after_presses(self, callback: Callable[[], object]) -> None:
+        """Ignore any presses that have already arrived, then call it.
+
+        Calling it straight away would send them to whichever screen is on top next.
+        """
+
+        def stop_waiting() -> None:
+            self.waiting = False
+            callback()
+
+        if self.ready:
+            self.waiting = True
+            self.app.call_later(stop_waiting)
+
+    def dismiss(self, result: T | None = None) -> AwaitComplete:
+        close = super().dismiss
+        self.after_presses(lambda: close(result))
+        return AwaitComplete.nothing()
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool:
+        return self.ready
+
+    def on_key(self, event: Key) -> None:
+        if not self.ready:
+            event.stop()
+
+    def action_cancel(self) -> None:
+        self.dismiss()
+
+
+def run_popup_action(widget: Widget, action: str, *parameters: object) -> None:
+    """Run an action of the popup that a widget is in, now.
+
+    Textual's own widgets send it a message, which a later key can overtake.
+    """
+    popup = widget.screen
+    if isinstance(popup, Popup) and popup.ready:
+        getattr(popup, f"action_{action}")(*parameters)
+
+
+class PopupButton(Button):
+    """Runs the popup's action that has the same name as its id."""
+
+    def press(self) -> Self:
+        with self.prevent(Button.Pressed):
+            super().press()
+        run_popup_action(self, self.id or "")
+        return self
+
+
+class FormInput(Input):
+    async def action_submit(self) -> None:
+        run_popup_action(self, "save")
+
+
+class Ask(Popup[bool]):
     """A yes or no question. No is selected, so Enter on its own changes nothing."""
 
     BINDINGS: ClassVar[list[BindingType]] = [
@@ -31,20 +97,22 @@ class Ask(ModalScreen[bool]):
         with VerticalScroll(classes="question", can_focus=False):
             yield Label(self.question, markup=False)
             with Horizontal(classes="buttons"):
-                yield Button("Yes Y", id="yes")
-                yield Button("No N", id="no")
+                yield PopupButton("Yes Y", id="yes")
+                yield PopupButton("No N", id="no")
 
     def on_mount(self) -> None:
         self.opened = monotonic()
 
-    def on_button_pressed(self, event: Button.Pressed) -> None:
-        yes = event.button.id == "yes"
+    def action_yes(self) -> None:
         # The second click of a double click can land on Yes as the question opens.
-        if not yes or monotonic() - self.opened > 0.5:
-            self.dismiss(yes)
+        if monotonic() - self.opened > 0.5:
+            self.dismiss(True)
+
+    def action_no(self) -> None:
+        self.dismiss(False)
 
 
-class Dialog[T](ModalScreen[T | None]):
+class Dialog[T](Popup[T | None]):
     """Fields with buttons under them. It stays open until what's typed can be saved.
 
     It closes with what `save` returns, or with None if it's cancelled.
@@ -68,12 +136,12 @@ class Dialog[T](ModalScreen[T | None]):
         yield from self.fields()
         yield Label(id="problem", markup=False)
         with Horizontal(classes="buttons"):
-            yield Button(self.SAVE, id="save", variant="primary")
+            yield PopupButton(self.SAVE, id="save", variant="primary")
             for action, title in self.EXTRA.items():
-                yield Button(title, id=action)
-            yield Button("Cancel Esc", id="cancel")
+                yield PopupButton(title, id=action)
+            yield PopupButton("Cancel Esc", id="cancel")
 
-    def save_then(self, act: Callable[[T], object]) -> None:
+    def save_then(self, callback: Callable[[T], object]) -> None:
         problem = self.query_one("#problem", Label)
         try:
             result = self.save()
@@ -81,17 +149,10 @@ class Dialog[T](ModalScreen[T | None]):
             problem.update(explain(error))
         else:
             problem.update("")
-            act(result)
+            callback(result)
 
     def action_save(self) -> None:
         self.save_then(self.dismiss)
-
-    def action_cancel(self) -> None:
-        self.dismiss(None)
-
-    async def on_button_pressed(self, event: Button.Pressed) -> None:
-        event.stop()
-        await self.run_action(f"screen.{event.button.id}")
 
 
 class Options(OptionList):
@@ -100,11 +161,15 @@ class Options(OptionList):
         if event.chain > 1:
             event.prevent_default()
 
+    def action_select(self) -> None:
+        if self.highlighted is not None:
+            run_popup_action(self, "pick", self.highlighted)
 
-class Pick[T](ModalScreen[T | None]):
+
+class Pick[T](Popup[T | None]):
     """A question with a list to pick the answer from."""
 
-    BINDINGS: ClassVar[list[BindingType]] = [("escape", "dismiss(None)", "Cancel")]
+    BINDINGS: ClassVar[list[BindingType]] = [("escape", "cancel", "Cancel")]
 
     def __init__(self, question: str, options: list[str]) -> None:
         super().__init__()
@@ -115,10 +180,10 @@ class Pick[T](ModalScreen[T | None]):
             yield Label(self.question, markup=False)
             yield Options(*self.options, compact=True, markup=False)
             with Horizontal(classes="buttons"):
-                yield Button("Cancel Esc")
+                yield PopupButton("Cancel Esc", id="cancel")
 
-    def on_button_pressed(self) -> None:
-        self.dismiss(None)
+    def action_pick(self, place: int) -> None:
+        raise NotImplementedError
 
 
 class Form[T](Dialog[T]):
@@ -131,11 +196,8 @@ class Form[T](Dialog[T]):
     def typed(self, name: str) -> str:
         return self.query_one(f"#{name}", Input).value.strip()
 
-    def on_input_submitted(self) -> None:
-        self.action_save()
-
 
 def field(title: str, name: str, value: str = "") -> ComposeResult:
     with Horizontal(classes="field"):
         yield Label(title)
-        yield Input(value, id=name, compact=True)
+        yield FormInput(value, id=name, compact=True)

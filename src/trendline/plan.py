@@ -48,8 +48,8 @@ class DayType(Pick[None]):
         place = self.names.index(now) if now in self.names else 0
         self.query_one(OptionList).highlighted = place
 
-    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
-        self.store.change_day(self.day, self.names[event.option_index])
+    def action_pick(self, place: int) -> None:
+        self.store.change_day(self.day, self.names[place])
         self.dismiss(None)
 
 
