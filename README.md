@@ -14,7 +14,11 @@ trendline needs Python 3.15. [uv](https://docs.astral.sh/uv/getting-started/inst
 uv tool install git+https://github.com/damwaingames/trendline
 ```
 
-To update it later, run `uv tool upgrade trendline`.
+Before you update, [make a copy of your data](#your-data). Once a new version has opened it, you may not be able to go back to the old one. Then run:
+
+```sh
+uv tool upgrade trendline
+```
 
 ## Set up
 
@@ -64,6 +68,31 @@ trendline targets
 
 `log food` takes calories first, then any of protein, fat, carbs and fibre in any order. It saves to yesterday unless you add `--date 2026-01-31`. `trendline --help` lists the other commands.
 
+## Each week
+
+Your targets last a week. When it's time for new ones, they appear on the Home screen, and you press A to accept them. You also get new ones if you change your phase, rate, calorie floor or day types. On the command line, `trendline targets` shows this week's targets and saves new ones when they're due.
+
+If you eat more on some days, such as when you train, add a day type with the extra calories. Your other days go down a little to make up for it, so your average for the week stays the same.
+
+If you want some time off from cutting, plan a break. Your targets go up to your TDEE until it ends, which is after two weeks unless you choose another date.
+
+Add day types and breaks on the Plan screen, or with commands:
+
+```sh
+trendline days set boxing 300 mon wed
+trendline breaks add 2026-02-01
+```
+
+## The five screens
+
+Press 1 to 5 to switch screens, or click their names at the top.
+
+1. Home shows this week's targets and how you're doing. Press E to choose which widgets it shows.
+2. Charts shows how your weight, TDEE, food and measurements change over time. The left and right arrow keys move between charts.
+3. Body shows your measurements, and how your scale's body fat readings compare with your latest DEXA or estimate. Press Z to see estimated UK dress and bra sizes.
+4. Plan has your day types and breaks, and your calories for each day this week.
+5. Log has everything you've entered. Pick a day and press Enter to change it.
+
 ## Import your history
 
 ```sh
@@ -103,7 +132,7 @@ Your entries and settings are in `trendline.db`, in your user data folder:
 | macOS | `~/Library/Application Support/trendline` |
 | Windows | `%LOCALAPPDATA%\trendline` |
 
-To keep it somewhere else, set `TRENDLINE_DATA_DIR` to another folder. To back everything up, copy `trendline.db`. `trendline export backup.csv` writes every entry to a CSV file that `import` can read, but leaves out settings, targets and breaks.
+To keep it somewhere else, set `TRENDLINE_DATA_DIR` to another folder. To back everything up, copy `trendline.db`. `trendline export backup.csv` writes every entry to a CSV file that `import` can read, but leaves out settings, day types, targets and breaks.
 
 ## Work on the code
 
