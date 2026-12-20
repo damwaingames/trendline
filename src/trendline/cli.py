@@ -10,7 +10,7 @@ import typer
 from typer.models import OptionInfo
 
 from trendline import files
-from trendline.describe import NUTRIENTS, SHORT, describe, label
+from trendline.describe import LENGTHS, NUTRIENTS, SHORT, describe, label
 from trendline.entries import (
     KINDS,
     BodyFat,
@@ -19,6 +19,7 @@ from trendline.entries import (
     Measurements,
     WeighIn,
     explain,
+    not_in_future,
     number,
     percent_range,
     read_date,
@@ -289,9 +290,7 @@ def log_measurements(ctx: typer.Context, date: Date = None) -> None:
             return cm
 
         typed = {}
-        for name in Measurements.model_fields:
-            if name in Measurements.keys:
-                continue
+        for name in LENGTHS:
             current = getattr(old, name, None)
             shown = "" if current is None else f"{current / CM_PER[unit]:.2f}"
             typed[name] = typer.prompt(
@@ -621,10 +620,8 @@ def show_targets(
     ] = None,
 ) -> None:
     """This week's calories and macros, for your phase and rate."""
-    today = start or dt.date.today()
-    if today > dt.date.today():
-        raise typer.BadParameter(f"{today} is in the future")
     with input_errors(), Store(ctx.obj) as store:
+        today = not_in_future(start or dt.date.today())
         records = store.read()
         if start and (gaps := missing_for(records, today)):
             typer.echo("Nothing was saved. Log these first:", err=True)
