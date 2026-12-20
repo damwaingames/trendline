@@ -648,7 +648,7 @@ def import_file(
     ctx: typer.Context,
     path: Annotated[Path, typer.Argument(exists=True, dir_okay=False)],
 ) -> None:
-    """Add entries from a MacroFactor export, a tracker spreadsheet or a CSV file."""
+    """Add entries from a MacroFactor export or a CSV file."""
     with input_errors(), Store(ctx.obj) as store:
         entries, unsourced, estimates = files.read(path)
         known = {(fat.date, fat.low, fat.high) for fat in store.all(BodyFat)}
