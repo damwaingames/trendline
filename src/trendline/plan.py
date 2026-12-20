@@ -26,8 +26,8 @@ from trendline.profile import WEEKDAYS, Profile
 from trendline.records import Records
 from trendline.report import needed, past
 from trendline.store import Store
-from trendline.targets import Break, calories_on, week_extras, week_of
-from trendline.week import ThisWeek, missing_for, past_week, this_week
+from trendline.targets import Break, week_extras, week_of
+from trendline.week import ThisWeek, calories_on, missing_for, past_week, this_week
 
 
 class DayType(Pick[None]):
@@ -190,14 +190,14 @@ class Plan(Page):
     def show_week(self, records: Records) -> None:
         """The seven days that today is in, counted from when targets were given."""
         today, profile = dt.date.today(), records.profile
-        given, changed = records.given, records.changed
-        start = today - (today - (week_of(today, given) or today)).days % 7 * DAY
+        given = week_of(today, records.given) or today
+        start = today - (today - given).days % 7 * DAY
         rows = []
-        for day, name, _ in week_extras(profile, start, changed):
+        for day, name, _ in week_extras(profile, start, records.changed):
             usual = profile.usual_week.get(WEEKDAYS[day.weekday()], "")
             if name != usual:
                 name = f"{name}, usually {usual or 'no type'}"
-            kcal = calories_on(day, profile, given, changed)
+            kcal = calories_on(day, records)
             rows.append((str(day), short_date(day), Text(name), str(kcal or "")))
         refill(
             self.query_one("#week", DataTable), ["This week", "Type", "Calories"], rows

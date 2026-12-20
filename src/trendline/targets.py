@@ -250,71 +250,6 @@ def recent_results(
     return averaged, "results"
 
 
-def plan_week(
-    profile: Profile,
-    history: list[Estimate],
-    eaten: dict[dt.date, float],
-    given: dict[dt.date, Week],
-    changed: dict[dt.date, str],
-    today: dt.date,
-    start: dt.date | None = None,
-) -> Week:
-    """This week's calories.
-
-    `given` is each week saved so far. `changed` is the type of any date
-    that isn't following the usual week. Without a `start`, today is in the latest
-    week or starts a new one.
-    """
-
-    def same_phase(week: dt.date) -> bool:
-        return week not in given or given[week].phase == profile.phase
-
-    if start is None:
-        start = max(given, default=today)
-        if (today - start).days >= 7 or not same_phase(start):
-            start = today
-    extra = [extra for _, _, extra in week_extras(profile, start, changed)]
-
-    now = history[-1]
-    wanted = capped = round(now.tdee + pace(profile, now) * KCAL_PER_KG / 7)
-    highest = None
-    before = max((week for week in given if week < start), default=None)
-    if before and same_phase(before):
-        most = MOST_CHANGE * max(1, (start - before).days // 7)
-        last = given[before].kcal
-        highest = last + most
-        capped = min(max(wanted, last - most), highest)
-
-    working, reason = recent_results(profile, history, eaten, today, highest)
-    # The floor is for the plainest day, so the average has to sit above it.
-    floor = round((profile.calorie_floor or 0) + fmean(extra) - min(extra))
-    if max(capped, working) < floor:
-        kcal, limit, without = floor, "floor", max(capped, working)
-    elif capped < working:
-        kcal, limit, without = working, reason, max(capped, floor)
-    elif capped != wanted:
-        kcal, limit, without = capped, "cap", max(wanted, working, floor)
-    else:
-        kcal, limit, without = wanted, None, wanted
-
-    days = split(profile, start, kcal, changed)
-    if start in given:
-        gone = (today - start).days
-        days[:gone] = given[start].days[:gone]
-    return Week(
-        start,
-        today,
-        kcal,
-        limit,
-        without,
-        days,
-        profile.phase,
-        rate_used(profile),
-        profile.calorie_floor,
-        now,
-    )
-
-
 def rate_used(profile: Profile) -> float | None:
     return None if profile.phase == "maintenance" else profile.rate
 
@@ -346,22 +281,6 @@ def week_of(day: dt.date, given: dict[dt.date, Week]) -> dt.date | None:
     return max((week for week in given if week <= day), default=None)
 
 
-def calories_on(
-    day: dt.date,
-    profile: Profile,
-    given: dict[dt.date, Week],
-    changed: dict[dt.date, str],
-) -> int | None:
-    week = week_of(day, given)
-    if week is None:
-        return None
-    if (day - week).days < 7:
-        return given[week].days[(day - week).days].kcal
-    ahead = (day - week).days % 7
-    start = day - dt.timedelta(days=ahead)
-    return split(profile, start, given[week].kcal, changed)[ahead].kcal
-
-
 def weeks_cutting(
     history: list[Estimate],
     breaks: list[Break],
@@ -376,7 +295,7 @@ def weeks_cutting(
     cutting = {
         week: given[week].phase == "cutting"
         for week in sorted(given)
-        if not any(rest.first <= week <= rest.last for rest in breaks)
+        if week <= today and not any(rest.first <= week <= rest.last for rest in breaks)
     } | {today: True}
     spells = [(next(weeks), cut) for cut, weeks in groupby(cutting, key=cutting.get)]
     for n, ((left, cut), (back, _)) in enumerate(pairwise(spells)):

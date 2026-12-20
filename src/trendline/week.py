@@ -2,13 +2,18 @@
 
 import datetime as dt
 from dataclasses import dataclass, replace
+from statistics import fmean
+from typing import Literal, NamedTuple
 
 from trendline.entries import BodyFat
 from trendline.estimate import Estimate
-from trendline.model import estimates, formula_tdee
+from trendline.model import KCAL_PER_KG, estimates, formula_tdee
 from trendline.profile import Profile
 from trendline.records import Records
 from trendline.targets import (
+    BREAK_DUE,
+    BREAK_OVERDUE,
+    MOST_CHANGE,
     Break,
     Goal,
     LeanMass,
@@ -17,10 +22,13 @@ from trendline.targets import (
     lean_mass,
     macro_weight,
     missing_settings,
-    plan_week,
+    pace,
     rate_used,
+    recent_results,
     split,
+    week_extras,
     week_of,
+    weeks_cutting,
 )
 
 
@@ -67,9 +75,123 @@ class ThisWeek:
     # The week before the one to show, to compare it with.
     before: Week | None = None
 
+    @property
+    def week(self) -> Week | None:
+        """The one to show."""
+        return self.offer or self.saved
+
+    @property
+    def needs(self) -> Literal["settings", "weight", "tdee"] | None:
+        """What to set or log first, before there can be new targets."""
+        if self.missing:
+            return "settings"
+        if not self.history:
+            return "weight"
+        return None if self.has_tdee else "tdee"
+
+
+class OnBreak(NamedTuple):
+    last: dt.date
+
+
+class BreakPlanned(NamedTuple):
+    first: dt.date
+    last: dt.date
+
+
+class BreakDue(NamedTuple):
+    weeks: int
+    overdue: bool
+
+
+def break_news(found: ThisWeek) -> OnBreak | BreakPlanned | BreakDue | None:
+    """The break that's on or planned, or whether it's time for one."""
+    today, rest = found.day, found.rest
+    if rest:
+        return OnBreak(rest.last) if rest.first <= today else BreakPlanned(*rest)
+    if found.profile.phase != "cutting" or not found.history:
+        return None
+    records = found.records
+    weeks = weeks_cutting(found.history, records.breaks, records.given, today)
+    return BreakDue(weeks, weeks >= BREAK_OVERDUE) if weeks >= BREAK_DUE else None
+
+
+def plan_week(
+    records: Records,
+    history: list[Estimate],
+    today: dt.date,
+    start: dt.date | None = None,
+) -> Week:
+    """This week's calories.
+
+    Without a `start`, today is in the latest week or starts a new one.
+    """
+    profile, _ = phase_on(records, today)
+    given, changed = records.given, records.changed
+
+    def same_phase(week: dt.date) -> bool:
+        return week not in given or given[week].phase == profile.phase
+
+    if start is None:
+        start = max(given, default=today)
+        if (today - start).days >= 7 or not same_phase(start):
+            start = today
+    extra = [extra for _, _, extra in week_extras(profile, start, changed)]
+
+    now = history[-1]
+    wanted = capped = round(now.tdee + pace(profile, now) * KCAL_PER_KG / 7)
+    highest = None
+    before = max((week for week in given if week < start), default=None)
+    if before and same_phase(before):
+        most = MOST_CHANGE * max(1, (start - before).days // 7)
+        last = given[before].kcal
+        highest = last + most
+        capped = min(max(wanted, last - most), highest)
+
+    working, reason = recent_results(profile, history, records.calories, today, highest)
+    # The floor is for the plainest day, so the average has to sit above it.
+    floor = round((profile.calorie_floor or 0) + fmean(extra) - min(extra))
+    if max(capped, working) < floor:
+        kcal, limit, without = floor, "floor", max(capped, working)
+    elif capped < working:
+        kcal, limit, without = working, reason, max(capped, floor)
+    elif capped != wanted:
+        kcal, limit, without = capped, "cap", max(wanted, working, floor)
+    else:
+        kcal, limit, without = wanted, None, wanted
+
+    days = split(profile, start, kcal, changed)
+    if start in given:
+        gone = (today - start).days
+        days[:gone] = given[start].days[:gone]
+    return Week(
+        start,
+        today,
+        kcal,
+        limit,
+        without,
+        days,
+        profile.phase,
+        rate_used(profile),
+        profile.calorie_floor,
+        now,
+    )
+
+
+def calories_on(day: dt.date, records: Records) -> int | None:
+    given = records.given
+    week = week_of(day, given)
+    if week is None:
+        return None
+    if (day - week).days < 7:
+        return given[week].days[(day - week).days].kcal
+    ahead = (day - week).days % 7
+    start = day - dt.timedelta(days=ahead)
+    return split(records.profile, start, given[week].kcal, records.changed)[ahead].kcal
+
 
 def this_week(records: Records, today: dt.date) -> ThisWeek:
-    given, changed = records.given, records.changed
+    given = records.given
     profile, rest = phase_on(records, today)
     missing = missing_settings(profile)
     history, has_tdee = read_trend(records)
@@ -84,10 +206,10 @@ def this_week(records: Records, today: dt.date) -> ThisWeek:
         and (
             saved is None
             or (today - saved.start).days >= 7
-            or outdated(saved, profile, changed)
+            or outdated(saved, profile, records.changed)
         )
     ):
-        offer = plan_week(profile, history, records.calories, given, changed, today)
+        offer = plan_week(records, history, today)
     before = saved
     if saved and not offer:
         week = week_of(saved.start - dt.timedelta(days=1), given)
@@ -129,15 +251,7 @@ def past_week(records: Records, start: dt.date) -> ThisWeek:
     history, has_tdee = read_trend(records, start)
     offer = None
     if history and not missing:
-        offer = plan_week(
-            profile,
-            history,
-            records.calories,
-            records.given,
-            records.changed,
-            start,
-            start,
-        )
+        offer = plan_week(records, history, start, start)
     return ThisWeek(
         start,
         records,

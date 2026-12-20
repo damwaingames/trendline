@@ -15,8 +15,10 @@ from factories import (
 
 from trendline.entries import BodyFat, Food, WeighIn
 from trendline.profile import Profile
+from trendline.records import Records
 from trendline.store import Store
-from trendline.targets import lean_mass, plan_week
+from trendline.targets import lean_mass
+from trendline.week import plan_week
 
 
 def days_ago(days):
@@ -621,13 +623,14 @@ def test_a_cut_that_is_much_too_fast_gets_more_calories(rate, last, expected, re
     history = steady_loss()
     today = history[-1].date
     profile = Profile(phase="cutting", rate=rate, calorie_floor=1500)
-    eaten = {day.date: 2000.0 for day in history}
+    food = [Food(date=day.date, kcal=2000) for day in history]
     given = {
         (day := today - timedelta(days=ago)): week_of_targets(day, kcal, "cutting")
         for ago, kcal in last.items()
     }
 
-    week = plan_week(profile, history, eaten, given, {}, today)
+    records = Records(profile, [], [], food, [], given, {}, [])
+    week = plan_week(records, history, today)
     assert (week.kcal, week.limit) == (expected, reason)
 
 
