@@ -23,6 +23,9 @@ WIDGETS = ("weight", "tdee", "kcal", "protein_g", "fat_g", "carbs_g", "fibre_g")
 KG_PER = {"kg": 1.0, "lb": 0.45359237}
 CM_PER = {"cm": 1.0, "in": 2.54}
 
+# Clothing sizes differ from brand to brand.
+GUIDE = "Only a guide: brands cut differently."
+
 HELP = {
     "scale": "Your scale and its mode. A new name here starts a new section in the "
     "scale report, so change it after a reset or a change of mode. To rename past "
@@ -39,11 +42,11 @@ HELP = {
     "advice is partly about your body making its own sex hormones, so it can be lower "
     "if yours come from medication.",
     "fibre": "Grams a day to aim for. Without one, home shows no target.",
-    "dress_size": "Shown on Body, worked out from chest, waist and hip.",
-    "bra_size": "Shown on Body, worked out from underbust and chest.",
-    "trouser_size": "Shown on Body, worked out from waist.",
-    "shirt_size": "Shown on Body, worked out from neck.",
-    "jacket_size": "Shown on Body, worked out from chest.",
+    "dress_size": f"Shown on Body, worked out from chest, waist and hip. {GUIDE}",
+    "bra_size": f"Shown on Body, worked out from underbust and chest. {GUIDE}",
+    "trouser_size": f"Shown on Body, worked out from waist. {GUIDE}",
+    "shirt_size": f"Shown on Body, worked out from neck. {GUIDE}",
+    "jacket_size": f"Shown on Body, worked out from chest. {GUIDE}",
 }
 
 
