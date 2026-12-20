@@ -10,10 +10,12 @@ from trendline.profile import Profile
 from trendline.store import Store
 from trendline.targets import Break
 
+GAP = "gap"
+
 
 @pytest.fixture
 def press(tmp_path):
-    """Open a dialog with some steps, then press keys with no gap.
+    """Open a dialog with some steps, then press keys with no gap, or a tiny one at GAP.
 
     Gives the screens and data there are afterwards. A step is a key, or the name of a
     field and what to type in it.
@@ -33,6 +35,10 @@ def press(tmp_path):
                 before = store._db.total_changes
                 assert len(app.screen_stack) > 1
                 for key in keys:
+                    if key == GAP:
+                        for _ in range(2):
+                            await asyncio.sleep(0)
+                        continue
                     character = key if len(key) == 1 else None
                     app.post_message(events.Key(key, character))
                 for _ in range(3):
@@ -93,6 +99,16 @@ BREAK = ("4", "tab", "tab", "n", ("first", str(days_ago(300))))
             ("5", "l", ("weight", "79.5")),
             ("ctrl+s", "backspace"),
             id="edit after save",
+        ),
+        pytest.param(
+            ("5", "l", ("weight", "79.5")),
+            ("escape", "ctrl+s"),
+            id="save after cancel",
+        ),
+        pytest.param(
+            ("5", "g", ("date", str(days_ago(50)))),
+            ("enter", GAP, "escape"),
+            id="while closing",
         ),
         pytest.param(
             ("5", "m", ("waist", "80")), ("ctrl+s", "escape"), id="measurements"

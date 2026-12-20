@@ -25,15 +25,15 @@ class Popup[T](ModalScreen[T]):
     def ready(self) -> bool:
         return self.is_active and not self.waiting
 
-    def after_presses(self, act: Callable[[], object]) -> None:
-        """Ignore any presses that have already arrived, then act.
+    def after_presses(self, callback: Callable[[], object]) -> None:
+        """Ignore any presses that have already arrived, then call it.
 
-        Acting straight away would send them to whichever screen is on top next.
+        Calling it straight away would send them to whichever screen is on top next.
         """
 
         def stop_waiting() -> None:
             self.waiting = False
-            act()
+            callback()
 
         if self.ready:
             self.waiting = True
@@ -51,18 +51,18 @@ class Popup[T](ModalScreen[T]):
         if not self.ready:
             event.stop()
 
-    def act(self, action: str, *parameters: object) -> None:
-        if self.ready:
-            getattr(self, f"action_{action}")(*parameters)
+    def action_cancel(self) -> None:
+        self.dismiss()
 
 
-def act(widget: Widget, action: str, *parameters: object) -> None:
-    """Run one of the popup's actions now.
+def run_popup_action(widget: Widget, action: str, *parameters: object) -> None:
+    """Run an action of the popup that a widget is in, now.
 
     Textual's own widgets send it a message, which a later key can overtake.
     """
-    if isinstance(widget.screen, Popup):
-        widget.screen.act(action, *parameters)
+    popup = widget.screen
+    if isinstance(popup, Popup) and popup.ready:
+        getattr(popup, f"action_{action}")(*parameters)
 
 
 class PopupButton(Button):
@@ -71,13 +71,13 @@ class PopupButton(Button):
     def press(self) -> Self:
         with self.prevent(Button.Pressed):
             super().press()
-        act(self, self.id or "")
+        run_popup_action(self, self.id or "")
         return self
 
 
 class FormInput(Input):
     async def action_submit(self) -> None:
-        act(self, "save")
+        run_popup_action(self, "save")
 
 
 class Ask(Popup[bool]):
@@ -141,7 +141,7 @@ class Dialog[T](Popup[T | None]):
                 yield PopupButton(title, id=action)
             yield PopupButton("Cancel Esc", id="cancel")
 
-    def save_then(self, act: Callable[[T], object]) -> None:
+    def save_then(self, callback: Callable[[T], object]) -> None:
         problem = self.query_one("#problem", Label)
         try:
             result = self.save()
@@ -149,13 +149,10 @@ class Dialog[T](Popup[T | None]):
             problem.update(explain(error))
         else:
             problem.update("")
-            act(result)
+            callback(result)
 
     def action_save(self) -> None:
         self.save_then(self.dismiss)
-
-    def action_cancel(self) -> None:
-        self.dismiss(None)
 
 
 class Options(OptionList):
@@ -166,7 +163,7 @@ class Options(OptionList):
 
     def action_select(self) -> None:
         if self.highlighted is not None:
-            act(self, "pick", self.highlighted)
+            run_popup_action(self, "pick", self.highlighted)
 
 
 class Pick[T](Popup[T | None]):
@@ -187,9 +184,6 @@ class Pick[T](Popup[T | None]):
 
     def action_pick(self, place: int) -> None:
         raise NotImplementedError
-
-    def action_cancel(self) -> None:
-        self.dismiss(None)
 
 
 class Form[T](Dialog[T]):
