@@ -10,7 +10,7 @@ from textual.app import ComposeResult
 from textual.binding import BindingType
 from textual.containers import Horizontal, Vertical
 from textual.message import Message
-from textual.widgets import Button, Input, Label
+from textual.widgets import Input, Label
 
 from trendline.describe import LENGTHS, NUTRIENTS, ends, label, short_date
 from trendline.dialogs import Ask, Dialog
@@ -174,21 +174,17 @@ class DatePanel(Vertical):
         return list(changed.values())
 
 
-class EntriesDialog(Dialog):
+class EntriesDialog(Dialog[None]):
     BINDINGS: ClassVar[list[BindingType]] = [("ctrl+n", "save_next", "Save and next")]
+    EXTRA: ClassVar[dict[str, str]] = {"save_next": "Save and next ^N"}
 
     def __init__(self, store: Store, *panels: DatePanel) -> None:
         super().__init__()
         self.store, self.panels = store, panels
 
-    def compose(self) -> ComposeResult:
+    def fields(self) -> ComposeResult:
         with Horizontal(classes="dialog panels"):
             yield from self.panels
-        yield Label(id="problem", markup=False)
-        with Horizontal(classes="buttons"):
-            yield Button("Save ^S", id="save", variant="primary")
-            yield Button("Save and next ^N", id="save_next")
-            yield Button("Cancel Esc", id="cancel")
 
     def on_mount(self) -> None:
         self.focus_first()
@@ -231,10 +227,11 @@ class EntriesDialog(Dialog):
         )
 
     def action_save_next(self) -> None:
-        if not self.saved():
-            return
+        self.save_then(self.next_day)
+
+    def next_day(self, _: None) -> None:
         if self.panels[0].day >= dt.date.today():
-            self.dismiss(True)
+            self.dismiss(None)
             return
         for panel in self.panels:
             panel.settle()
