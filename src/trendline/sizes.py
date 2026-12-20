@@ -42,10 +42,56 @@ def step(length: float, steps: Steps) -> int:
     return find(steps.edges, length) - 1
 
 
-class DressChart(NamedTuple):
+def size_at(*places: tuple[Steps, int]) -> str | Off:
+    """The sizes at these places, joined, or off the chart if any is past an end."""
+    if not all(0 <= place < len(steps.sizes) for steps, place in places):
+        return OFF_CHART
+    return "".join(steps.sizes[place] for steps, place in places)
+
+
+type Length = Callable[[Measurements], float | None]
+
+
+def chest(taken: Measurements) -> float | None:
+    return taken.chest_cm
+
+
+def waist(taken: Measurements) -> float | None:
+    return taken.waist_cm
+
+
+def hip(taken: Measurements) -> float | None:
+    return taken.hip_cm
+
+
+def neck(taken: Measurements) -> float | None:
+    return taken.neck_cm
+
+
+def in_unit(cm_per_unit: float, *lengths: float | None) -> list[float] | None:
+    """Rounded, so that a size's own limit converted to cm still counts as that size."""
+    known = [round(cm / cm_per_unit, 3) for cm in lengths if cm is not None]
+    return known if len(known) == len(lengths) else None
+
+
+class Chart(NamedTuple):
+    """Sizes by one or more measurements, each with its own steps to the same sizes."""
+
     cm_per_unit: float
-    # Bust, waist and hip, sharing the same sizes.
-    lengths: tuple[Steps, Steps, Steps]
+    lengths: tuple[tuple[Length, Steps], ...]
+
+
+def chart_size(chart: Chart, taken: Measurements) -> str | Off | None:
+    """The size for the largest of the measurements.
+
+    Off the chart if any is past the top, or all of them are below the bottom.
+    """
+    found = in_unit(chart.cm_per_unit, *(length(taken) for length, _ in chart.lengths))
+    if not found:
+        return None
+    every = [steps for _, steps in chart.lengths]
+    place = max(step(value, steps) for value, steps in zip(found, every, strict=True))
+    return size_at((every[0], place))
 
 
 # How a chart's printed values become the steps between its sizes.
@@ -73,19 +119,24 @@ def halfway(printed: tuple[float, ...], sizes: tuple[str, ...]) -> Steps:
     return Steps(tuple((low + high) / 2 for low, high in pairwise(ends)), sizes)
 
 
-def dress_chart(cm_per_unit: float, edges: Edges, rows: Rows) -> DressChart:
+def dress_chart(cm_per_unit: float, edges: Edges, rows: Rows) -> Chart:
     """From each size's printed bust, waist and hip."""
     sizes = tuple(size for size, _ in rows)
     columns = zip(*(lengths for _, lengths in rows), strict=True)
-    bust, waist, hip = (edges(column, sizes) for column in columns)
-    return DressChart(cm_per_unit, (bust, waist, hip))
+    steps = (edges(column, sizes) for column in columns)
+    return Chart(cm_per_unit, tuple(zip((chest, waist, hip), steps, strict=True)))
 
 
-def size_at(*places: tuple[Steps, int]) -> str | Off:
-    """The sizes at these places, joined, or off the chart if any is past an end."""
-    if not all(0 <= place < len(steps.sizes) for steps, place in places):
-        return OFF_CHART
-    return "".join(steps.sizes[place] for steps, place in places)
+def length_chart(
+    length: Length,
+    cm_per_unit: float,
+    edges: Edges,
+    printed: tuple[float, ...],
+    sizes: tuple[str, ...] | None = None,
+) -> Chart:
+    """By one measurement, named by the printed values unless named otherwise."""
+    names = sizes or tuple(f"{value:g}" for value in printed)
+    return Chart(cm_per_unit, ((length, edges(printed, names)),))
 
 
 # The least chest, waist and hip for each UK dress size, in inches.
@@ -168,33 +219,13 @@ DE_DRESSES = dress_chart(
 UK_CUPS = ("AA", "A", "B", "C", "D", "DD", "E", "F", "FF", "G", "GG", "H", "HH", "J")
 
 
-def in_unit(cm_per_unit: float, *lengths: float | None) -> list[float] | None:
-    """Rounded, so that a size's own limit converted to cm still counts as that size."""
-    known = [round(cm / cm_per_unit, 3) for cm in lengths if cm is not None]
-    return known if len(known) == len(lengths) else None
-
-
-def dress_size(chart: DressChart, taken: Measurements) -> str | Off | None:
-    """The size for the largest of chest, waist and hip.
-
-    Off the chart if any is past the top, or all three are below the bottom.
-    """
-    found = in_unit(chart.cm_per_unit, taken.chest_cm, taken.waist_cm, taken.hip_cm)
-    if not found:
-        return None
-    place = max(
-        step(length, steps) for length, steps in zip(found, chart.lengths, strict=True)
-    )
-    return size_at((chart.lengths[0], place))
-
-
 def uk_bra_size(taken: Measurements) -> str | None:
     """A band to the nearest 2 inches, and a cup for each inch over."""
     found = in_unit(INCH, taken.underbust_cm, taken.chest_cm)
     if not found:
         return None
-    under, chest = found
-    cup = min(max(0, floor(round(chest - under, 3) + 0.5)), len(UK_CUPS) - 1)
+    under, bust = found
+    cup = min(max(0, floor(round(bust - under, 3) + 0.5)), len(UK_CUPS) - 1)
     return f"{2 * floor(under / 2 + 0.5)}{UK_CUPS[cup]}"
 
 
@@ -209,9 +240,9 @@ def bra_size(chart: BraChart, taken: Measurements) -> str | Off | None:
     found = in_unit(chart.cm_per_unit, taken.underbust_cm, taken.chest_cm)
     if not found:
         return None
-    under, chest = found
+    under, bust = found
     band = step(under, chart.bands)
-    cup = step(round(chest - under, 3), chart.cups)
+    cup = step(round(bust - under, 3), chart.cups)
     return size_at((chart.bands, band), (chart.cups, cup))
 
 
@@ -268,48 +299,6 @@ AU_BRAS = BraChart(
 )
 
 
-type Length = Callable[[Measurements], float | None]
-
-
-def waist(taken: Measurements) -> float | None:
-    return taken.waist_cm
-
-
-def neck(taken: Measurements) -> float | None:
-    return taken.neck_cm
-
-
-def chest(taken: Measurements) -> float | None:
-    return taken.chest_cm
-
-
-class LengthChart(NamedTuple):
-    """Sizes by one measurement."""
-
-    length: Length
-    cm_per_unit: float
-    steps: Steps
-
-
-def length_chart(
-    length: Length,
-    cm_per_unit: float,
-    edges: Edges,
-    printed: tuple[float, ...],
-    sizes: tuple[str, ...] | None = None,
-) -> LengthChart:
-    """Named by the printed values, unless the sizes are named otherwise."""
-    names = sizes or tuple(f"{value:g}" for value in printed)
-    return LengthChart(length, cm_per_unit, edges(printed, names))
-
-
-def length_size(chart: LengthChart, taken: Measurements) -> str | Off | None:
-    found = in_unit(chart.cm_per_unit, chart.length(taken))
-    if not found:
-        return None
-    return size_at((chart.steps, step(found[0], chart.steps)))
-
-
 # Lands' End men's trousers, https://landsend.co.uk/Sizing_Guide_Mens_Trousers/co/3_pd-size-chart.html
 # Waists 28 to 42 inches in 2 inch steps, each printed with its waist in cm, from
 # 71-75 to 106-110. Between two sizes it says to pick the smaller.
@@ -363,9 +352,9 @@ ShirtSystem = Literal["in", "cm"]
 JacketSystem = Literal["UK/US", "EU"]
 # Each size system's own chart.
 DRESS_SIZES: dict[DressSystem, Sizes] = {
-    "UK": partial(dress_size, UK_DRESSES),
-    "US": partial(dress_size, US_DRESSES),
-    "DE/NL": partial(dress_size, DE_DRESSES),
+    "UK": partial(chart_size, UK_DRESSES),
+    "US": partial(chart_size, US_DRESSES),
+    "DE/NL": partial(chart_size, DE_DRESSES),
 }
 BRA_SIZES: dict[BraSystem, Sizes] = {
     "UK": uk_bra_size,
@@ -375,16 +364,16 @@ BRA_SIZES: dict[BraSystem, Sizes] = {
 }
 
 TROUSER_SIZES: dict[TrouserSystem, Sizes] = {
-    "in": partial(length_size, INCH_TROUSERS),
-    "EU": partial(length_size, EU_TROUSERS),
+    "in": partial(chart_size, INCH_TROUSERS),
+    "EU": partial(chart_size, EU_TROUSERS),
 }
 SHIRT_SIZES: dict[ShirtSystem, Sizes] = {
-    "in": partial(length_size, INCH_SHIRTS),
-    "cm": partial(length_size, CM_SHIRTS),
+    "in": partial(chart_size, INCH_SHIRTS),
+    "cm": partial(chart_size, CM_SHIRTS),
 }
 JACKET_SIZES: dict[JacketSystem, Sizes] = {
-    "UK/US": partial(length_size, INCH_JACKETS),
-    "EU": partial(length_size, EU_JACKETS),
+    "UK/US": partial(chart_size, INCH_JACKETS),
+    "EU": partial(chart_size, EU_JACKETS),
 }
 
 
