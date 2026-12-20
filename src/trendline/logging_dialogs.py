@@ -194,6 +194,8 @@ class EntriesDialog(Dialog[None]):
 
     def on_date_panel_moved(self, event: DatePanel.Moved) -> None:
         """Food stays on the day before the weigh-in, unless it was moved away."""
+        if self.waiting:
+            return
         first, *others = self.panels
         moves = {event.panel: event.day}
         if event.panel is first:
