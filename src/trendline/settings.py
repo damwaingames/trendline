@@ -84,9 +84,10 @@ def read_setting(name: str, text: str, units: dict[str, str]) -> object:
         case "scale":
             return text
         case _ if name in CHOICES:
-            if text not in CHOICES[name]:
-                raise ValueError(f"choose one of {', '.join(CHOICES[name])}")
-            return text
+            for choice in CHOICES[name]:
+                if text.casefold() == choice.casefold():
+                    return choice
+            raise ValueError(f"choose one of {', '.join(CHOICES[name])}")
     return number(text)
 
 

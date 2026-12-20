@@ -159,6 +159,12 @@ def in_inches(**lengths):
     )
 
 
+def in_cm(**lengths):
+    return Measurements(
+        date=date.today(), **{f"{name}_cm": cm for name, cm in lengths.items()}
+    )
+
+
 def accept(store, day):
     """Take the targets that were on offer on a day."""
     week = this_week(store.read(), day).offer
