@@ -662,23 +662,7 @@ def import_file(
             if typer.confirm(question):
                 entries += new
 
-        if len({entry.key for entry in entries}) < len(entries):
-            raise FileProblem(
-                "Two body fat readings on one day would have the same source. "
-                "Nothing was saved."
-            )
-
-        added, updated, replacements = [], {}, {}
-        for entry in entries:
-            old = store.find(entry)
-            if old is None:
-                added.append(entry)
-                continue
-            filled, replaced = old.onto(entry), entry.onto(old)
-            if filled != old:
-                updated[entry.key] = filled
-            if replaced != filled:
-                replacements[entry.key] = replaced
+        added, updated, replacements = files.changes(entries, store)
         if replacements:
             days = sorted({str(entry.date) for entry in replacements.values()})
             typer.echo(
