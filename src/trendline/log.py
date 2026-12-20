@@ -85,7 +85,7 @@ class Log(Page):
     BINDINGS: ClassVar[list[BindingType]] = [
         ("m", "measure", "Measure"),
         ("d,delete", "remove", "Remove"),
-        ("g", "go_to", "Go to date"),
+        ("g", "go_to", "Go to"),
         Binding("left_square_bracket", "month(-1)", show=False),
         Binding("right_square_bracket", "month(1)", show=False),
     ]

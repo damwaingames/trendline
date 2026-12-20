@@ -174,14 +174,17 @@ def rate(found: ThisWeek) -> Section:
         return []
     then, now = found.history[-29:][0], found.history[-1]
     days = (now.date - then.date).days
+    heading = "RATE"
     if days:
+        period = "4 WEEKS" if days == 28 else f"{days} DAY{'' if days == 1 else 'S'}"
+        heading = f"RATE OVER LAST {period}"
         change = (now.weight_kg - then.weight_kg) / days * 7 / now.weight_kg
         size = f"{abs(change) * 100:.2f}"
         way = "Losing" if change < 0 else "Gaining"
         actual = "Steady" if size == "0.00" else f"{way} {size}% a week"
     else:
         actual = "Weigh in again to see it"
-    lines = ["RATE", actual]
+    lines = [heading, actual]
     if found.profile.phase == "maintenance":
         lines.append("Target steady")
     elif target := found.profile.rate:

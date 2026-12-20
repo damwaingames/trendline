@@ -186,6 +186,14 @@ DataTable {
     column-span: 3;
 }
 
+Version {
+    width: 1fr;
+    height: 1;
+    padding: 0 1 0 0;
+    text-align: right;
+    color: $text-muted;
+}
+
 #bar {
     height: 1;
     background: $panel;

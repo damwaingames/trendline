@@ -204,6 +204,27 @@ def test_measurements_are_entered_then_edited(drive, data_dir):
     assert entry.left_calf_cm is None
 
 
+def bottom_line(pilot):
+    return "".join(
+        part.text for part in pilot.app.screen._compositor.render_strips()[-1]
+    )
+
+
+def test_the_version_is_at_the_right_of_the_bottom_line(drive, settled, run):
+    version = run("--version").output.split()[-1]
+
+    async def steps(pilot):
+        for key in "12345":
+            await pilot.press(key)
+            await pilot.pause()
+            assert bottom_line(pilot).endswith(f" v{version} "), key
+        await pilot.resize_terminal(76, 24)
+        await pilot.pause()
+        assert bottom_line(pilot).rstrip().endswith("Quit")
+
+    drive(steps)
+
+
 def test_the_measuring_dialog_fits_at_80x24(drive, settled):
     async def steps(pilot):
         await pilot.press("5", "m")
