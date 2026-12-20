@@ -3,7 +3,13 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from trendline.entries import Amount, Length, Percent, Weight, number
-from trendline.sizes import BraSystem, DressSystem
+from trendline.sizes import (
+    BraSystem,
+    DressSystem,
+    JacketSystem,
+    ShirtSystem,
+    TrouserSystem,
+)
 
 WeightUnit = Literal["kg", "lb"]
 LengthUnit = Literal["cm", "in"]
@@ -35,6 +41,9 @@ HELP = {
     "fibre": "Grams a day to aim for. Without one, home shows no target.",
     "dress_size": "Shown on Body, worked out from chest, waist and hip.",
     "bra_size": "Shown on Body, worked out from underbust and chest.",
+    "trouser_size": "Shown on Body, worked out from waist.",
+    "shirt_size": "Shown on Body, worked out from neck.",
+    "jacket_size": "Shown on Body, worked out from chest.",
 }
 
 
@@ -87,6 +96,9 @@ class Profile(BaseModel):
     # The size system for each garment on the Body screen.
     dress_size: Literal["off"] | DressSystem = "off"
     bra_size: Literal["off"] | BraSystem = "off"
+    trouser_size: Literal["off"] | TrouserSystem = "off"
+    shirt_size: Literal["off"] | ShirtSystem = "off"
+    jacket_size: Literal["off"] | JacketSystem = "off"
 
     @model_validator(mode="before")
     @classmethod

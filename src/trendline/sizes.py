@@ -48,31 +48,50 @@ class DressChart(NamedTuple):
     lengths: tuple[Steps, Steps, Steps]
 
 
-def least_sizes(cm_per_unit: float, rows: Rows) -> DressChart:
-    """From the least bust, waist and hip for each size, with no top end."""
-    sizes = tuple(size for size, _ in rows)
-    columns = zip(*(lengths for _, lengths in rows), strict=True)
-    bust, waist, hip = (Steps((*column, inf), sizes) for column in columns)
-    return DressChart(cm_per_unit, (bust, waist, hip))
+# How a chart's printed values become the steps between its sizes.
+type Edges = Callable[[tuple[float, ...], tuple[str, ...]], Steps]
 
 
-def halfway(printed: tuple[float, ...]) -> tuple[float, ...]:
+def least(printed: tuple[float, ...], sizes: tuple[str, ...]) -> Steps:
+    """Each printed value is the least for its size, with no top end."""
+    return Steps((*printed, inf), sizes)
+
+
+def rounded_down(printed: tuple[float, ...], sizes: tuple[str, ...]) -> Steps:
+    """Each printed value is the least for its size, the last reaching one step on."""
+    return Steps((*printed, 2 * printed[-1] - printed[-2]), sizes)
+
+
+def rounded_up(printed: tuple[float, ...], sizes: tuple[str, ...]) -> Steps:
+    """Each printed value is the most for its size, the first reaching one step back."""
+    return Steps((2 * printed[0] - printed[1], *printed), sizes, on_top=True)
+
+
+def halfway(printed: tuple[float, ...], sizes: tuple[str, ...]) -> Steps:
     """Edges halfway between printed values, and half a step past the first and last."""
     ends = (2 * printed[0] - printed[1], *printed, 2 * printed[-1] - printed[-2])
-    return tuple((low + high) / 2 for low, high in pairwise(ends))
+    return Steps(tuple((low + high) / 2 for low, high in pairwise(ends)), sizes)
 
 
-def nearest_sizes(cm_per_unit: float, rows: Rows) -> DressChart:
-    """From each size's printed bust, waist and hip, choosing the nearest."""
+def dress_chart(cm_per_unit: float, edges: Edges, rows: Rows) -> DressChart:
+    """From each size's printed bust, waist and hip."""
     sizes = tuple(size for size, _ in rows)
     columns = zip(*(lengths for _, lengths in rows), strict=True)
-    bust, waist, hip = (Steps(halfway(column), sizes) for column in columns)
+    bust, waist, hip = (edges(column, sizes) for column in columns)
     return DressChart(cm_per_unit, (bust, waist, hip))
+
+
+def size_at(*places: tuple[Steps, int]) -> str | Off:
+    """The sizes at these places, joined, or off the chart if any is past an end."""
+    if not all(0 <= place < len(steps.sizes) for steps, place in places):
+        return OFF_CHART
+    return "".join(steps.sizes[place] for steps, place in places)
 
 
 # The least chest, waist and hip for each UK dress size, in inches.
-UK_DRESSES = least_sizes(
+UK_DRESSES = dress_chart(
     INCH,
+    least,
     (
         ("6", (0, 0, 0)),
         ("8", (31.5, 24.5, 34.5)),
@@ -95,8 +114,9 @@ UK_DRESSES = least_sizes(
 # Madewell's dress size chart, https://www.madewell.com/dresses-SizeChart.html.
 # Bust, waist and hip in inches, smallest size first, as printed: 00 has two rows.
 # 18 is printed twice too, as XXL and 1X with the same measurements, so it's here once.
-US_DRESSES = nearest_sizes(
+US_DRESSES = dress_chart(
     INCH,
+    halfway,
     (
         ("00", (31, 24, 34)),
         ("00", (32, 25, 35)),
@@ -121,8 +141,9 @@ US_DRESSES = nearest_sizes(
 # The DOB size table for women's clothing (Damenoberbekleidung), from the 1994
 # measurement survey, as published by Europa-Lehrmittel: https://www.europa-lehrmittel.de/media/dc/ce/g0/1756301265/DOB%20Groentabelle%201994%20+%20Internationale.pdf
 # Bust, waist and hip in cm, smallest size first.
-DE_DRESSES = nearest_sizes(
+DE_DRESSES = dress_chart(
     CM,
+    halfway,
     (
         ("32", (76, 62, 86)),
         ("34", (80, 65, 90)),
@@ -161,11 +182,10 @@ def dress_size(chart: DressChart, taken: Measurements) -> str | Off | None:
     found = in_unit(chart.cm_per_unit, taken.chest_cm, taken.waist_cm, taken.hip_cm)
     if not found:
         return None
-    sizes = chart.lengths[0].sizes
     place = max(
         step(length, steps) for length, steps in zip(found, chart.lengths, strict=True)
     )
-    return sizes[place] if 0 <= place < len(sizes) else OFF_CHART
+    return size_at((chart.lengths[0], place))
 
 
 def uk_bra_size(taken: Measurements) -> str | None:
@@ -192,9 +212,7 @@ def bra_size(chart: BraChart, taken: Measurements) -> str | Off | None:
     under, chest = found
     band = step(under, chart.bands)
     cup = step(round(chest - under, 3), chart.cups)
-    if not (0 <= band < len(chart.bands.sizes) and 0 <= cup < len(chart.cups.sizes)):
-        return OFF_CHART
-    return f"{chart.bands.sizes[band]}{chart.cups.sizes[cup]}"
+    return size_at((chart.bands, band), (chart.cups, cup))
 
 
 # EN 13402, as explained by Mobilefish: https://www.mobilefish.com/popupwindow/en13402_pictogram_help_all.php?help=cup
@@ -250,8 +268,99 @@ AU_BRAS = BraChart(
 )
 
 
+type Length = Callable[[Measurements], float | None]
+
+
+def waist(taken: Measurements) -> float | None:
+    return taken.waist_cm
+
+
+def neck(taken: Measurements) -> float | None:
+    return taken.neck_cm
+
+
+def chest(taken: Measurements) -> float | None:
+    return taken.chest_cm
+
+
+class LengthChart(NamedTuple):
+    """Sizes by one measurement."""
+
+    length: Length
+    cm_per_unit: float
+    steps: Steps
+
+
+def length_chart(
+    length: Length,
+    cm_per_unit: float,
+    edges: Edges,
+    printed: tuple[float, ...],
+    sizes: tuple[str, ...] | None = None,
+) -> LengthChart:
+    """Named by the printed values, unless the sizes are named otherwise."""
+    names = sizes or tuple(f"{value:g}" for value in printed)
+    return LengthChart(length, cm_per_unit, edges(printed, names))
+
+
+def length_size(chart: LengthChart, taken: Measurements) -> str | Off | None:
+    found = in_unit(chart.cm_per_unit, chart.length(taken))
+    if not found:
+        return None
+    return size_at((chart.steps, step(found[0], chart.steps)))
+
+
+# Lands' End men's trousers, https://landsend.co.uk/Sizing_Guide_Mens_Trousers/co/3_pd-size-chart.html
+# Waists 28 to 42 inches in 2 inch steps, each printed with its waist in cm, from
+# 71-75 to 106-110. Between two sizes it says to pick the smaller.
+INCH_TROUSERS = length_chart(
+    waist,
+    CM,
+    rounded_down,
+    (71, 76, 81, 86, 91, 96, 101, 106),
+    tuple(str(inches) for inches in range(28, 44, 2)),
+)
+# OTTO's men's trousers in regular sizes (Normalgrößen), https://www.otto.de/shoppages/groessentabellen_herren
+# EU 40 to 74 for a waist of 66-69 cm to 145-149 cm, in 4 cm ranges up to 50 and 5 cm
+# ranges from 52. The short and long fittings depend on leg length, so they're left out.
+EU_TROUSERS = length_chart(
+    waist,
+    CM,
+    rounded_down,
+    (66, 70, 74, 78, 82, 86, *range(90, 150, 5)),
+    tuple(str(size) for size in range(40, 76, 2)),
+)
+
+
+# Charles Tyrwhitt's shirt sizes, https://charlestyrwhitt.com/uk/sizing-guides
+# Collars 14.5 to 18 inches in half inches, then 19 and 20, each for a neck of that
+# size. Jacamo says to round up to the next half inch between sizes:
+# https://www.jacamo.co.uk/pages/how-to-measure-neck-for-shirt
+INCH_SHIRTS = length_chart(
+    neck, INCH, rounded_up, (14.5, 15, 15.5, 16, 16.5, 17, 17.5, 18, 19, 20)
+)
+
+# OLYMP's collar sizes in cm, as listed by RennerXXL from olymp.com:
+# https://www.outdoor-renner.de/blog/olymp-groessentabelle-fuer-herren-hemden.html
+# Every whole cm from 36 to 50, then 52 and 54, rounding up between sizes: it says
+# to take 52 for 51.
+CM_SHIRTS = length_chart(neck, CM, rounded_up, (*range(36, 51), 52, 54))
+
+# Charles Tyrwhitt's suit jackets, https://www.charlestyrwhitt.com/eu/en_IE/size-guides/AW26-suit-jackets.html
+# Sizes 36 to 50 in 2 inch steps, each for a chest of up to that size.
+INCH_JACKETS = length_chart(chest, INCH, rounded_up, tuple(range(36, 52, 2)))
+
+# OTTO's men's jacket sizes, https://www.otto.de/shoppages/groessentabellen_herren
+# EU 40 to 78 for a chest of 78-81 cm to 154-157 cm, in 4 cm ranges: each size is
+# half the chest, from 1 cm under to just under 1 cm over.
+EU_JACKETS = length_chart(chest, 2 * CM, halfway, tuple(range(40, 80, 2)))
+
+
 DressSystem = Literal["UK", "US", "DE/NL"]
 BraSystem = Literal["UK", "EU", "US", "AU/NZ"]
+TrouserSystem = Literal["in", "EU"]
+ShirtSystem = Literal["in", "cm"]
+JacketSystem = Literal["UK/US", "EU"]
 # Each size system's own chart.
 DRESS_SIZES: dict[DressSystem, Sizes] = {
     "UK": partial(dress_size, UK_DRESSES),
@@ -263,6 +372,19 @@ BRA_SIZES: dict[BraSystem, Sizes] = {
     "EU": partial(bra_size, EU_BRAS),
     "US": partial(bra_size, US_BRAS),
     "AU/NZ": partial(bra_size, AU_BRAS),
+}
+
+TROUSER_SIZES: dict[TrouserSystem, Sizes] = {
+    "in": partial(length_size, INCH_TROUSERS),
+    "EU": partial(length_size, EU_TROUSERS),
+}
+SHIRT_SIZES: dict[ShirtSystem, Sizes] = {
+    "in": partial(length_size, INCH_SHIRTS),
+    "cm": partial(length_size, CM_SHIRTS),
+}
+JACKET_SIZES: dict[JacketSystem, Sizes] = {
+    "UK/US": partial(length_size, INCH_JACKETS),
+    "EU": partial(length_size, EU_JACKETS),
 }
 
 
@@ -277,4 +399,7 @@ class Garment[System: str](NamedTuple):
 GARMENTS = (
     Garment("dress_size", "Dress size", DRESS_SIZES, "Needs chest, waist, hip."),
     Garment("bra_size", "Bra size", BRA_SIZES, "Needs chest, underbust."),
+    Garment("trouser_size", "Trouser size", TROUSER_SIZES, "Needs waist."),
+    Garment("shirt_size", "Shirt size", SHIRT_SIZES, "Needs neck."),
+    Garment("jacket_size", "Jacket size", JACKET_SIZES, "Needs chest."),
 )

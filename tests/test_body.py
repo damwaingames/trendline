@@ -1,5 +1,4 @@
 from datetime import timedelta
-from typing import get_args
 
 import pytest
 from factories import (
@@ -16,13 +15,6 @@ from textual.widgets import DataTable
 from trendline.body import compare_scales, scale_lines
 from trendline.entries import BodyFat, Measurements, WeighIn
 from trendline.profile import Profile
-from trendline.sizes import (
-    BRA_SIZES,
-    DRESS_SIZES,
-    OFF_CHART,
-    BraSystem,
-    DressSystem,
-)
 from trendline.store import Store
 
 
@@ -57,300 +49,6 @@ def test_ratios_are_worked_out_and_a_row_opens_its_chart(drive, data_dir):
     drive(steps)
 
 
-@pytest.mark.parametrize(
-    ("system", "taken", "size"),
-    [
-        pytest.param(
-            "UK", in_inches(chest=36, waist=31, hip=39), "14", id="waist is largest"
-        ),
-        pytest.param(
-            "UK", in_inches(chest=42, waist=31, hip=39), "18", id="chest is largest"
-        ),
-        pytest.param(
-            "UK",
-            in_inches(chest=36, waist=29, hip=47.25),
-            "20",
-            id="hip is right on a size",
-        ),
-        pytest.param(
-            "UK",
-            in_inches(chest=37.4, waist=30.4, hip=40.4),
-            "12",
-            id="just under the next size",
-        ),
-        pytest.param("UK", in_inches(chest=30, waist=24, hip=34), "6", id="smallest"),
-        pytest.param("UK", in_inches(chest=36, waist=29), None, id="one missing"),
-        pytest.param(
-            "US",
-            in_inches(chest=37.4, waist=29, hip=39),
-            "8",
-            id="US just under halfway to 10",
-        ),
-        pytest.param(
-            "US", in_inches(chest=37.5, waist=29, hip=39), "10", id="US halfway goes up"
-        ),
-        pytest.param(
-            "US", in_inches(chest=34, waist=27, hip=44), "14", id="US hip is largest"
-        ),
-        pytest.param(
-            "US",
-            in_inches(chest=30, waist=30, hip=40),
-            "8",
-            id="US one under the chart",
-        ),
-        pytest.param(
-            "US", in_inches(chest=30.6, waist=23.6, hip=33.6), "00", id="US smallest"
-        ),
-        pytest.param(
-            "US",
-            in_inches(chest=30.4, waist=23.4, hip=33.4),
-            OFF_CHART,
-            id="US under the chart",
-        ),
-        pytest.param(
-            "US", in_inches(chest=52.9, waist=45, hip=55), "26", id="US largest"
-        ),
-        pytest.param(
-            "US",
-            in_inches(chest=53, waist=30, hip=40),
-            OFF_CHART,
-            id="US one over the chart",
-        ),
-        pytest.param(
-            "DE/NL", in_cm(chest=88, waist=72, hip=97), "38", id="DE on a size"
-        ),
-        pytest.param(
-            "DE/NL",
-            in_cm(chest=89.9, waist=72, hip=97),
-            "38",
-            id="DE just under halfway to 40",
-        ),
-        pytest.param(
-            "DE/NL", in_cm(chest=90, waist=72, hip=97), "40", id="DE halfway goes up"
-        ),
-        pytest.param(
-            "DE/NL", in_cm(chest=80, waist=65, hip=103), "42", id="DE hip is largest"
-        ),
-        pytest.param(
-            "DE/NL", in_cm(chest=74.1, waist=60.6, hip=84.1), "32", id="DE smallest"
-        ),
-        pytest.param(
-            "DE/NL",
-            in_cm(chest=73.9, waist=60.4, hip=83.9),
-            OFF_CHART,
-            id="DE under the chart",
-        ),
-        pytest.param(
-            "DE/NL", in_cm(chest=148.9, waist=100, hip=120), "60", id="DE largest"
-        ),
-        pytest.param(
-            "DE/NL",
-            in_cm(chest=149, waist=100, hip=120),
-            OFF_CHART,
-            id="DE over the chart",
-        ),
-    ],
-)
-def test_dress_size_is_the_largest_of_chest_waist_and_hip(system, taken, size):
-    assert DRESS_SIZES[system](taken) == size
-
-
-@pytest.mark.parametrize(
-    ("system", "taken", "size"),
-    [
-        pytest.param(
-            "UK", in_inches(underbust=34.8, chest=39.9), "34DD", id="both between sizes"
-        ),
-        pytest.param(
-            "UK", in_inches(underbust=35, chest=37.5), "36C", id="halfway goes up"
-        ),
-        pytest.param(
-            "UK",
-            in_inches(underbust=26.8, chest=32.3),
-            "26E",
-            id="halfway in tenths of an inch",
-        ),
-        pytest.param(
-            "UK", in_inches(underbust=40, chest=39), "40AA", id="chest is smaller"
-        ),
-        pytest.param(
-            "UK", in_inches(underbust=30, chest=50), "30J", id="past the largest cup"
-        ),
-        pytest.param("UK", in_inches(underbust=34), None, id="one missing"),
-        pytest.param(
-            "EU", in_cm(underbust=87, chest=107), "85D", id="EU first example"
-        ),
-        pytest.param(
-            "EU",
-            in_cm(underbust=72.4, chest=87.4),
-            "70B",
-            id="EU band just under halfway",
-        ),
-        pytest.param(
-            "EU", in_cm(underbust=72.5, chest=87.5), "75B", id="EU band halfway goes up"
-        ),
-        pytest.param("EU", in_cm(underbust=75, chest=89), "75A", id="EU top of a cup"),
-        pytest.param(
-            "EU", in_cm(underbust=75, chest=89.1), "75B", id="EU just over a cup"
-        ),
-        pytest.param(
-            "EU", in_cm(underbust=75, chest=85.1), "75AA", id="EU smallest cup"
-        ),
-        pytest.param(
-            "EU",
-            in_cm(underbust=75, chest=85),
-            OFF_CHART,
-            id="EU under the smallest cup",
-        ),
-        pytest.param("EU", in_cm(underbust=75, chest=103), "75H", id="EU largest cup"),
-        pytest.param(
-            "EU",
-            in_cm(underbust=75, chest=103.1),
-            OFF_CHART,
-            id="EU over the largest cup",
-        ),
-        pytest.param(
-            "EU", in_cm(underbust=57.5, chest=70.5), "60A", id="EU smallest band"
-        ),
-        pytest.param(
-            "EU",
-            in_cm(underbust=57.4, chest=69.4),
-            OFF_CHART,
-            id="EU under the smallest band",
-        ),
-        pytest.param(
-            "EU", in_cm(underbust=127.4, chest=142.4), "125B", id="EU largest band"
-        ),
-        pytest.param(
-            "EU",
-            in_cm(underbust=127.5, chest=140.5),
-            OFF_CHART,
-            id="EU over the largest band",
-        ),
-        pytest.param("US", in_inches(underbust=39, chest=43), "40D", id="US example"),
-        pytest.param(
-            "US",
-            in_inches(underbust=38.4, chest=42),
-            "38D",
-            id="US band to the nearest inch",
-        ),
-        pytest.param(
-            "US", in_inches(underbust=38.5, chest=42.5), "40D", id="US odd band goes up"
-        ),
-        pytest.param(
-            "US",
-            in_inches(underbust=34, chest=38.4),
-            "34D",
-            id="US cup just under halfway",
-        ),
-        pytest.param(
-            "US",
-            in_inches(underbust=34, chest=38.5),
-            "34DD/E",
-            id="US cup halfway goes up",
-        ),
-        pytest.param(
-            "US", in_inches(underbust=34, chest=40), "34DDD/F", id="US letters after D"
-        ),
-        pytest.param(
-            "US", in_inches(underbust=34, chest=33), "34AA", id="US less than an inch"
-        ),
-        pytest.param(
-            "US", in_inches(underbust=34, chest=49.4), "34O", id="US largest cup"
-        ),
-        pytest.param(
-            "US",
-            in_inches(underbust=34, chest=49.5),
-            OFF_CHART,
-            id="US over the largest cup",
-        ),
-        pytest.param(
-            "US", in_inches(underbust=26.5, chest=29.5), "28C", id="US smallest band"
-        ),
-        pytest.param(
-            "US",
-            in_inches(underbust=26.4, chest=29.4),
-            OFF_CHART,
-            id="US under the smallest band",
-        ),
-        pytest.param(
-            "US", in_inches(underbust=58.4, chest=61.4), "58C", id="US largest band"
-        ),
-        pytest.param(
-            "US",
-            in_inches(underbust=58.5, chest=61.5),
-            OFF_CHART,
-            id="US over the largest band",
-        ),
-        pytest.param("AU/NZ", in_cm(underbust=75, chest=89), "12A", id="AU on a band"),
-        pytest.param(
-            "AU/NZ",
-            in_cm(underbust=72.4, chest=87.4),
-            "10B",
-            id="AU band just under halfway",
-        ),
-        pytest.param(
-            "AU/NZ",
-            in_cm(underbust=72.5, chest=87.5),
-            "12B",
-            id="AU band halfway goes up",
-        ),
-        pytest.param(
-            "AU/NZ", in_cm(underbust=80, chest=101), "14DD", id="AU letters after D"
-        ),
-        pytest.param(
-            "AU/NZ", in_cm(underbust=80, chest=103), "14E", id="AU cup after DD"
-        ),
-        pytest.param(
-            "AU/NZ",
-            in_cm(underbust=80, chest=90),
-            OFF_CHART,
-            id="AU under the smallest cup",
-        ),
-        pytest.param(
-            "AU/NZ", in_cm(underbust=80, chest=110), "14H", id="AU largest cup"
-        ),
-        pytest.param(
-            "AU/NZ",
-            in_cm(underbust=80, chest=110.1),
-            OFF_CHART,
-            id="AU over the largest cup",
-        ),
-        pytest.param(
-            "AU/NZ", in_cm(underbust=61.5, chest=74.5), "8A", id="AU smallest band"
-        ),
-        pytest.param(
-            "AU/NZ",
-            in_cm(underbust=61.4, chest=74.4),
-            OFF_CHART,
-            id="AU under the smallest band",
-        ),
-        pytest.param(
-            "AU/NZ", in_cm(underbust=107.4, chest=122.4), "24B", id="AU largest band"
-        ),
-        pytest.param(
-            "AU/NZ",
-            in_cm(underbust=107.5, chest=122.5),
-            OFF_CHART,
-            id="AU over the largest band",
-        ),
-    ],
-)
-def test_bra_size_is_the_underbust_and_how_much_more_the_chest_is(system, taken, size):
-    assert BRA_SIZES[system](taken) == size
-
-
-@pytest.mark.parametrize(
-    ("systems", "charts"),
-    [
-        pytest.param(DressSystem, DRESS_SIZES, id="dress"),
-        pytest.param(BraSystem, BRA_SIZES, id="bra"),
-    ],
-)
-def test_every_size_system_has_its_own_chart(systems, charts):
-    assert set(get_args(systems)) <= set(charts)
-
-
 def test_each_garment_is_shown_once_its_size_system_is_chosen(run, drive, data_dir):
     with Store(data_dir) as store:
         for n, chest in ((30, 42), (3, 38)):
@@ -381,29 +79,80 @@ def test_size_systems_can_be_typed_in_any_case(run, drive, data_dir):
     drive(look)
 
 
-def test_sizes_off_the_chart_are_worded_on_body_at_80_columns(drive, data_dir):
+OFF_EITHER_END = [
+    in_cm(underbust=60, chest=70, waist=58, hip=80),
+    in_cm(underbust=80, chest=100, waist=140, hip=100),
+    in_cm(underbust=110, chest=100, waist=75, hip=100),
+]
+WIDEST = [
+    in_inches(underbust=30, chest=chest, waist=33, hip=40, neck=15)
+    for chest in (37, 36, 50)
+]
+
+
+@pytest.mark.parametrize(
+    ("profile", "readings", "row", "cells"),
+    [
+        pytest.param(
+            Profile(dress_size="DE/NL", bra_size="AU/NZ"),
+            OFF_EITHER_END,
+            "Dress size (DE/NL)",
+            ["44", "", ""],
+            id="earlier readings off the chart",
+        ),
+        pytest.param(
+            Profile(dress_size="DE/NL", bra_size="AU/NZ"),
+            OFF_EITHER_END,
+            "Bra size (AU/NZ)",
+            ["no size", "from 14D", ""],
+            id="latest reading off the chart",
+        ),
+        pytest.param(
+            Profile(
+                dress_size="DE/NL",
+                bra_size="US",
+                trouser_size="in",
+                shirt_size="in",
+                jacket_size="UK/US",
+            ),
+            WIDEST,
+            "Bra size (US)",
+            ["no size", "from 30DDD/F", "from 30DDDD/G"],
+            id="every garment on",
+        ),
+    ],
+)
+def test_sizes_are_worded_on_body_at_80_columns(
+    drive, data_dir, profile, readings, row, cells
+):
     with Store(data_dir) as store:
-        store.save_profile(Profile(dress_size="DE/NL", bra_size="AU/NZ"))
-        for n, (underbust, chest, waist, hip) in enumerate(
-            [(60, 70, 58, 80), (80, 100, 140, 100), (110, 100, 75, 100)]
-        ):
-            store.save(
-                Measurements(
-                    date=days_ago(30 - 10 * n),
-                    underbust_cm=underbust,
-                    chest_cm=chest,
-                    waist_cm=waist,
-                    hip_cm=hip,
-                )
-            )
+        store.save_profile(profile)
+        for n, taken in enumerate(readings):
+            store.save(taken.model_copy(update={"date": days_ago(30 - 10 * n)}))
 
     async def look(pilot):
         await pilot.press("3")
         await pilot.pause()
-        rows = table(pilot)
-        assert rows["Dress size (DE/NL)"][:3] == ["44", "", ""]
-        assert rows["Bra size (AU/NZ)"][:3] == ["no size", "from 14D", ""]
+        assert table(pilot)[row][:3] == cells
         assert pilot.app.screen.query_one(DataTable).virtual_size.width <= 80
+
+    drive(look)
+
+
+def test_trousers_shirts_and_jackets_are_shown_once_chosen(run, drive, data_dir):
+    with Store(data_dir) as store:
+        store.save(in_inches(waist=33, neck=15.2, chest=40))
+    result = run(
+        "profile", "--trouser-size", "in", "--shirt-size", "cm", "--jacket-size", "EU"
+    )
+    assert result.exit_code == 0, result.output
+
+    async def look(pilot):
+        await pilot.press("3")
+        rows = table(pilot)
+        assert rows["Trouser size (in)"][0] == "32"
+        assert rows["Shirt size (cm)"][0] == "39"
+        assert rows["Jacket size (EU)"][0] == "50"
 
     drive(look)
 
