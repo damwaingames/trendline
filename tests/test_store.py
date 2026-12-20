@@ -4,7 +4,7 @@ from datetime import date
 from factories import week_of_targets
 from pydantic import TypeAdapter
 
-from trendline.entries import Food
+from trendline.entries import Food, Measurements
 from trendline.store import MIGRATIONS, Store
 from trendline.targets import Week
 
@@ -28,6 +28,34 @@ def test_food_saved_before_fibre_survives_the_update(run, data_dir):
                 fat_g=70,
                 carbs_g=250,
                 fibre_g=35,
+            )
+        ]
+
+
+def test_measurements_saved_before_ankles_survive_the_update(run, data_dir):
+    names = ["waist", "hip", "abdomen", "neck", "shoulders", "chest", "underbust"]
+    names += [f"{side}_upper_arm" for side in ("left", "right")]
+    names += [f"{side}_thigh" for side in ("left", "right")]
+    names += [f"{side}_calf" for side in ("left", "right")]
+    lengths = {f"{name}_cm": 40.25 + n for n, name in enumerate(names)}
+    data_dir.mkdir()
+    old = sqlite3.connect(data_dir / "trendline.db")
+    old.executescript(f"{''.join(MIGRATIONS[:8])} PRAGMA user_version = 8;")
+    old.execute(
+        f"INSERT INTO measurements (date, {', '.join(lengths)}) "
+        f"VALUES ('2026-01-01'{', ?' * len(lengths)})",
+        [*lengths.values()],
+    )
+    old.commit()
+    old.close()
+
+    answers = "y\n" + "\n" * 17 + "23\n24\n"
+    run("log", "measurements", "--date", "2026-01-01", answers=answers)
+
+    with Store(data_dir) as store:
+        assert store.all(Measurements) == [
+            Measurements(
+                date=date(2026, 1, 1), **lengths, left_ankle_cm=23, right_ankle_cm=24
             )
         ]
 

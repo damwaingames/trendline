@@ -1,4 +1,5 @@
 import datetime as dt
+from collections import Counter
 from collections.abc import Generator
 from contextlib import contextmanager
 from importlib.metadata import version
@@ -432,11 +433,11 @@ def choose(question: str, options: tuple[str, ...]) -> str:
     return typer.prompt(f"{question} ({', '.join(options)})", value_proc=check)
 
 
-def ask_sources(readings: list[Unsourced], scale: str) -> list[BodyFat]:
+def ask_sources(where: str, readings: list[Unsourced], scale: str) -> list[BodyFat]:
     """Ask where body fat readings came from, one run of dates at a time."""
     typer.echo(
-        f"{len(readings)} body fat readings, {readings[0].date} to {readings[-1].date}, "
-        "don't say where they came from."
+        f"{where}: {len(readings)} body fat readings, {readings[0].date} to "
+        f"{readings[-1].date}, don't say where they came from."
     )
     sourced = []
     while readings:
@@ -798,9 +799,16 @@ def import_file(
     """Add entries from a MacroFactor export, a tracker spreadsheet or a CSV file."""
     with input_errors(), Store(ctx.obj) as store:
         entries, unsourced = files.read(path)
-        known = {(fat.date, fat.low, fat.high) for fat in store.all(BodyFat)}
-        if unsourced := [reading for reading in unsourced if reading not in known]:
-            entries += ask_sources(unsourced, store.profile().scale)
+        known = Counter(
+            Unsourced(fat.date, *fat.span) for fat in store.all(BodyFat) if fat.span
+        )
+        for where, readings in unsourced.items():
+            # Each saved reading accounts for one in the file, whichever sheet it's in.
+            found = Counter(readings)
+            new = sorted((found - known).elements())
+            known -= found
+            if new:
+                entries += ask_sources(where, new, store.profile().scale)
 
         if len({entry.key for entry in entries}) < len(entries):
             raise FileProblem(

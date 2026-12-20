@@ -57,7 +57,7 @@ def test_replacing_fibre_shows_the_old_and_new_amounts(run):
 
 def test_measurements_prompt_skips_blanks_and_retries_mistakes(run, saved):
     run("profile", "--measurement-unit", "in")
-    answers = "oops\n40\n\n42.5\n" + "\n" * 10
+    answers = "oops\n40\n\n42.5\n" + "\n" * 16
     result = run("log", "measurements", "--date", DAY, answers=answers)
 
     assert result.exit_code == 0, result.output
@@ -68,8 +68,8 @@ def test_measurements_prompt_skips_blanks_and_retries_mistakes(run, saved):
 
 
 def test_editing_measurements_changes_only_what_is_typed(run, saved):
-    run("log", "measurements", "--date", DAY, answers="100\n110\n" + "\n" * 11)
-    run("log", "measurements", "--date", DAY, answers="y\n99\n" + "\n" * 12)
+    run("log", "measurements", "--date", DAY, answers="100\n110\n" + "\n" * 17)
+    run("log", "measurements", "--date", DAY, answers="y\n99\n" + "\n" * 18)
 
     entry = saved(Measurements(date=DAY))
     assert (entry.waist_cm, entry.hip_cm) == (99, 110)

@@ -204,6 +204,20 @@ def test_measurements_are_entered_then_edited(drive, data_dir):
     assert entry.left_calf_cm is None
 
 
+def test_the_measuring_dialog_fits_at_80x24(drive, settled):
+    async def steps(pilot):
+        await pilot.press("5", "m")
+        screen = pilot.app.screen
+        assert screen.query("#right_ankle")
+        for widget in screen.query("Input, Button, .field Label"):
+            assert screen.region.contains_region(widget.region), widget
+            assert widget.region.area, widget
+        for label in screen.query(".field Label").results(Label):
+            assert label.region.width > len(label.render().plain), label
+
+    drive(steps)
+
+
 @pytest.mark.parametrize(
     "mistake",
     [

@@ -2,7 +2,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
-from factories import day, macrofactor, workbook
+from factories import body_metrics, day, macrofactor, workbook
 
 from trendline.entries import BodyFat, Food, Measurements, WeighIn
 from trendline.store import Store
@@ -126,6 +126,101 @@ def test_tracker_import_takes_only_measurements(run, data_dir, tmp_path):
     (entry,) = everything(data_dir)
     assert entry.waist_cm == pytest.approx(101.6)
     assert entry.left_upper_arm_cm == pytest.approx(38.1)
+
+
+def test_macrofactor_body_metrics_go_to_the_matching_measurements(
+    run, data_dir, tmp_path
+):
+    columns = {
+        "Bust": ("chest_cm", 41),
+        "Chest": ("underbust_cm", 35),
+        "Hips": ("hip_cm", 42),
+        "Neck": ("neck_cm", 14),
+        "Shoulders": ("shoulders_cm", 45),
+        "Waist": ("waist_cm", 33),
+        "Left Ankle": ("left_ankle_cm", 9),
+        "Right Ankle": ("right_ankle_cm", 9.5),
+        "Left Bicep": ("left_upper_arm_cm", 12),
+        "Right Bicep": ("right_upper_arm_cm", 12.5),
+        "Left Calf": ("left_calf_cm", 15),
+        "Right Calf": ("right_calf_cm", 15.5),
+        "Left Forearm": ("left_forearm_cm", 10),
+        "Right Forearm": ("right_forearm_cm", 10.5),
+        "Left Thigh": ("left_thigh_cm", 23),
+        "Right Thigh": ("right_thigh_cm", 23.5),
+        "Left Wrist": ("left_wrist_cm", 6),
+        "Right Wrist": ("right_wrist_cm", 6.5),
+    }
+    inches = {title: amount for title, (_, amount) in columns.items()}
+    path = body_metrics(tmp_path / "export.xlsx", (day(1), inches))
+    result = run("import", path)
+
+    assert result.exit_code == 0, result.output
+    (entry,) = everything(data_dir)
+    saved = entry.model_dump(exclude_none=True, exclude={"date"})
+    assert saved == pytest.approx(
+        {name: amount * 2.54 for name, amount in columns.values()}
+    )
+
+
+def test_body_metrics_chest_is_the_chest_when_bust_is_never_filled_in(
+    run, data_dir, tmp_path
+):
+    path = body_metrics(
+        tmp_path / "export.xlsx", (day(1), {"Chest": 40}), (day(2), {"Chest": 41})
+    )
+    result = run("import", path)
+
+    assert result.exit_code == 0, result.output
+    entries = everything(data_dir)
+    assert [entry.chest_cm for entry in entries] == pytest.approx([101.6, 104.14])
+    assert [entry.underbust_cm for entry in entries] == [None, None]
+
+
+def test_visual_body_fat_is_asked_about_apart_from_the_scales(run, data_dir, tmp_path):
+    fat = "Visual Body Fat Assessment"
+    path = body_metrics(
+        tmp_path / "export.xlsx",
+        (day(1), {fat: 27}),
+        (day(3), {fat: 26}),
+        **{
+            "Scale Weight": [
+                ["Date", "Weight (kg)", "Fat Percent"],
+                [day(1), 90.0, 30.0],
+                [day(2), 89.5, 31.0],
+            ]
+        },
+    )
+    result = run("import", path, answers="scale\nMine\n\neye\n\n")
+
+    assert result.exit_code == 0, result.output
+    with Store(data_dir) as store:
+        found = [(fat.date.day, fat.method, fat.low) for fat in store.all(BodyFat)]
+    assert sorted(found) == [
+        (1, "eye", 27),
+        (1, "scale", 30),
+        (2, "scale", 31),
+        (3, "eye", 26),
+    ]
+
+
+def test_visual_body_fat_equal_to_a_saved_scale_reading_is_still_asked_about(
+    run, data_dir, tmp_path
+):
+    weights = [["Date", "Weight (kg)", "Fat Percent"], [day(1), 90.0, 27.0]]
+    scale = workbook(tmp_path / "1.xlsx", {"Scale Weight": weights})
+    run("import", scale, answers="scale\nMine\n\n")
+    both = body_metrics(
+        tmp_path / "2.xlsx",
+        (day(1), {"Visual Body Fat Assessment": 27}),
+        **{"Scale Weight": weights},
+    )
+    run("import", both, answers="eye\n\n")
+    again = run("import", both)
+
+    assert again.exit_code == 0, again.output
+    with Store(data_dir) as store:
+        assert {fat.method for fat in store.all(BodyFat)} == {"scale", "eye"}
 
 
 def test_export_then_import_gives_the_same_entries(run, data_dir, tmp_path):

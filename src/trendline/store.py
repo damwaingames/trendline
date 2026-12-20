@@ -43,6 +43,14 @@ MIGRATIONS = [
     DROP TABLE target;
     ALTER TABLE new_target RENAME TO target;
     """,
+    """
+    ALTER TABLE measurements ADD COLUMN left_forearm_cm REAL;
+    ALTER TABLE measurements ADD COLUMN right_forearm_cm REAL;
+    ALTER TABLE measurements ADD COLUMN left_wrist_cm REAL;
+    ALTER TABLE measurements ADD COLUMN right_wrist_cm REAL;
+    ALTER TABLE measurements ADD COLUMN left_ankle_cm REAL;
+    ALTER TABLE measurements ADD COLUMN right_ankle_cm REAL;
+    """,
 ]
 
 
