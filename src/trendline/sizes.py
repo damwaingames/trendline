@@ -6,7 +6,6 @@ from enum import Enum, auto
 from functools import partial
 from itertools import pairwise
 from math import floor, inf
-from operator import attrgetter
 from typing import Literal, NamedTuple
 
 from trendline.entries import Measurements
@@ -269,85 +268,86 @@ AU_BRAS = BraChart(
 )
 
 
+type Length = Callable[[Measurements], float | None]
+
+
+def waist(taken: Measurements) -> float | None:
+    return taken.waist_cm
+
+
+def neck(taken: Measurements) -> float | None:
+    return taken.neck_cm
+
+
+def chest(taken: Measurements) -> float | None:
+    return taken.chest_cm
+
+
 class LengthChart(NamedTuple):
     """Sizes by one measurement."""
 
+    length: Length
     cm_per_unit: float
     steps: Steps
 
 
 def length_chart(
+    length: Length,
     cm_per_unit: float,
     edges: Edges,
     printed: tuple[float, ...],
     sizes: tuple[str, ...] | None = None,
 ) -> LengthChart:
     """Named by the printed values, unless the sizes are named otherwise."""
-    names = sizes or tuple(f"{length:g}" for length in printed)
-    return LengthChart(cm_per_unit, edges(printed, names))
+    names = sizes or tuple(f"{value:g}" for value in printed)
+    return LengthChart(length, cm_per_unit, edges(printed, names))
 
 
-def length_size(
-    length: Callable[[Measurements], float | None],
-    chart: LengthChart,
-    taken: Measurements,
-) -> str | Off | None:
-    found = in_unit(chart.cm_per_unit, length(taken))
+def length_size(chart: LengthChart, taken: Measurements) -> str | Off | None:
+    found = in_unit(chart.cm_per_unit, chart.length(taken))
     if not found:
         return None
     return size_at((chart.steps, step(found[0], chart.steps)))
 
 
-def by_length[System: str](
-    measurement: str, charts: dict[System, LengthChart]
-) -> dict[System, Sizes]:
-    """Each system's sizes, from the same measurement."""
-    length = attrgetter(measurement)
-    return {
-        system: partial(length_size, length, chart) for system, chart in charts.items()
-    }
-
-
 # Lands' End men's trousers, https://landsend.co.uk/Sizing_Guide_Mens_Trousers/co/3_pd-size-chart.html
 # Waists 28 to 42 inches in 2 inch steps, each printed with its waist in cm, from
-# 71-75 to 106-110: the cm sizes are named by the smallest of each. Between two sizes
-# it says to pick the smaller.
-LANDS_END_WAISTS = (71, 76, 81, 86, 91, 96, 101, 106)
+# 71-75 to 106-110. Between two sizes it says to pick the smaller.
 INCH_TROUSERS = length_chart(
+    waist,
     CM,
     rounded_down,
-    LANDS_END_WAISTS,
-    tuple(str(waist) for waist in range(28, 44, 2)),
+    (71, 76, 81, 86, 91, 96, 101, 106),
+    tuple(str(inches) for inches in range(28, 44, 2)),
 )
-CM_TROUSERS = length_chart(CM, rounded_down, LANDS_END_WAISTS)
 
 # Charles Tyrwhitt's shirt sizes, https://charlestyrwhitt.com/uk/sizing-guides
 # Collars 14.5 to 18 inches in half inches, then 19 and 20, each for a neck of that
 # size. Jacamo says to round up to the next half inch between sizes:
 # https://www.jacamo.co.uk/pages/how-to-measure-neck-for-shirt
 INCH_SHIRTS = length_chart(
-    INCH, rounded_up, (14.5, 15, 15.5, 16, 16.5, 17, 17.5, 18, 19, 20)
+    neck, INCH, rounded_up, (14.5, 15, 15.5, 16, 16.5, 17, 17.5, 18, 19, 20)
 )
 
 # OLYMP's collar sizes in cm, as listed by RennerXXL from olymp.com:
 # https://www.outdoor-renner.de/blog/olymp-groessentabelle-fuer-herren-hemden.html
 # Every whole cm from 36 to 50, then 52 and 54, rounding up between sizes: it says
 # to take 52 for 51.
-CM_SHIRTS = length_chart(CM, rounded_up, (*range(36, 51), 52, 54))
+CM_SHIRTS = length_chart(neck, CM, rounded_up, (*range(36, 51), 52, 54))
 
 # Charles Tyrwhitt's suit jackets, https://www.charlestyrwhitt.com/eu/en_IE/size-guides/AW26-suit-jackets.html
 # Sizes 36 to 50 in 2 inch steps, each for a chest of up to that size.
-INCH_JACKETS = length_chart(INCH, rounded_up, tuple(range(36, 52, 2)))
+INCH_JACKETS = length_chart(chest, INCH, rounded_up, tuple(range(36, 52, 2)))
 
 # OTTO's men's jacket sizes, https://www.otto.de/shoppages/groessentabellen_herren
 # EU 40 to 78 for a chest of 78-81 cm to 154-157 cm, in 4 cm ranges: each size is
 # half the chest, from 1 cm under to just under 1 cm over.
-EU_JACKETS = length_chart(2 * CM, halfway, tuple(range(40, 80, 2)))
+EU_JACKETS = length_chart(chest, 2 * CM, halfway, tuple(range(40, 80, 2)))
 
 
 DressSystem = Literal["UK", "US", "DE/NL"]
 BraSystem = Literal["UK", "EU", "US", "AU/NZ"]
-TrouserSystem = Literal["in", "cm"]
+TrouserSystem = Literal["in"]
 ShirtSystem = Literal["in", "cm"]
 JacketSystem = Literal["UK/US", "EU"]
 # Each size system's own chart.
@@ -363,15 +363,17 @@ BRA_SIZES: dict[BraSystem, Sizes] = {
     "AU/NZ": partial(bra_size, AU_BRAS),
 }
 
-TROUSER_SIZES: dict[TrouserSystem, Sizes] = by_length(
-    "waist_cm", {"in": INCH_TROUSERS, "cm": CM_TROUSERS}
-)
-SHIRT_SIZES: dict[ShirtSystem, Sizes] = by_length(
-    "neck_cm", {"in": INCH_SHIRTS, "cm": CM_SHIRTS}
-)
-JACKET_SIZES: dict[JacketSystem, Sizes] = by_length(
-    "chest_cm", {"UK/US": INCH_JACKETS, "EU": EU_JACKETS}
-)
+TROUSER_SIZES: dict[TrouserSystem, Sizes] = {
+    "in": partial(length_size, INCH_TROUSERS),
+}
+SHIRT_SIZES: dict[ShirtSystem, Sizes] = {
+    "in": partial(length_size, INCH_SHIRTS),
+    "cm": partial(length_size, CM_SHIRTS),
+}
+JACKET_SIZES: dict[JacketSystem, Sizes] = {
+    "UK/US": partial(length_size, INCH_JACKETS),
+    "EU": partial(length_size, EU_JACKETS),
+}
 
 
 class Garment[System: str](NamedTuple):
