@@ -7,17 +7,21 @@ from textwrap import wrap
 from trendline.describe import SOURCES, ends, wanted
 from trendline.records import Records
 from trendline.targets import (
-    BREAK_DUE,
-    BREAK_OVERDUE,
     MOST_CHANGE,
     Break,
     Week,
     macro_weight,
     macros,
     week_of,
-    weeks_cutting,
 )
-from trendline.week import ThisWeek, weight_basis
+from trendline.week import (
+    BreakDue,
+    BreakPlanned,
+    OnBreak,
+    ThisWeek,
+    break_news,
+    weight_basis,
+)
 
 Section = list[str]
 
@@ -78,19 +82,20 @@ def needed(found: ThisWeek) -> list[str]:
         *most, last = (name.removesuffix("_cm").replace("_", " ") for name in names)
         return f"Set your {f'{", ".join(most)} and {last}' if most else last}."
 
-    if found.missing:
-        return [settings(found.missing), "s to open settings"]
-    if not found.history:
-        return ["Log a weight.", "l to log a day"]
-    if not found.has_tdee:
-        names = [name for name in FOR_A_GUESS if not getattr(found.profile, name)]
-        return [settings(names), "Or log some food.", "s to open settings"]
+    match found.needs:
+        case "settings":
+            return [settings(found.missing), "s to open settings"]
+        case "weight":
+            return ["Log a weight.", "l to log a day"]
+        case "tdee":
+            names = [name for name in FOR_A_GUESS if not getattr(found.profile, name)]
+            return [settings(names), "Or log some food.", "s to open settings"]
     return []
 
 
 def this_weeks_targets(found: ThisWeek) -> Section:
     old, new = found.saved, found.offer
-    week = new or old
+    week = found.week
     if needs := needed(found):
         return ["THIS WEEK", *([f"{week.kcal} kcal a day"] if week else []), *needs]
     if week is None:
@@ -114,7 +119,7 @@ def span(ends_: tuple[float, float]) -> str:
 
 def food(found: ThisWeek) -> Section:
     """Macros, and the calories and carbs of each kind of day when they differ."""
-    week = found.offer or found.saved
+    week = found.week
     if week is None:
         return []
     lean, aims = weight_basis(found, week)
@@ -193,23 +198,20 @@ def rate(found: ThisWeek) -> Section:
 
 
 def rests(found: ThisWeek) -> Section:
-    today, coming, breaks = found.day, found.rest, found.records.breaks
-    if coming and coming.first <= today:
-        return ["BREAK", f"On one until {coming.last.day} {coming.last:%b}"]
-    over = [rest.last for rest in breaks if rest.last < today]
+    today, news = found.day, break_news(found)
+    if isinstance(news, OnBreak):
+        return ["BREAK", f"On one until {news.last.day} {news.last:%b}"]
+    over = [rest.last for rest in found.records.breaks if rest.last < today]
     lines = []
     if over:
         weeks = (today - max(over)).days // 7
         lines.append(f"{weeks} week{'' if weeks == 1 else 's'} since the last")
-    if coming:
-        month = f" {coming.first:%b}" if coming.first.month != coming.last.month else ""
-        lines.append(
-            f"Next {coming.first.day}{month} to {coming.last.day} {coming.last:%b}"
-        )
-    elif found.history and found.profile.phase == "cutting":
-        weeks = weeks_cutting(found.history, breaks, found.records.given, today)
-        if weeks >= BREAK_DUE:
-            how = "overdue" if weeks >= BREAK_OVERDUE else "due"
+    match news:
+        case BreakPlanned(first, last):
+            month = f" {first:%b}" if first.month != last.month else ""
+            lines.append(f"Next {first.day}{month} to {last.day} {last:%b}")
+        case BreakDue(weeks, overdue):
+            how = "overdue" if overdue else "due"
             lines.append(f"One is {how}, after {weeks} weeks of cutting")
     return ["BREAK", *(lines or ["None so far"])]
 

@@ -10,7 +10,7 @@ import typer
 from typer.models import OptionInfo
 
 from trendline import files
-from trendline.describe import NUTRIENTS, SHORT, describe, label, source, wanted
+from trendline.describe import NUTRIENTS, SHORT, describe, label
 from trendline.entries import (
     KINDS,
     BodyFat,
@@ -22,7 +22,6 @@ from trendline.entries import (
     number,
     percent_range,
 )
-from trendline.estimate import Estimate
 from trendline.files import FileProblem, Unsourced
 from trendline.planning import (
     known_type,
@@ -38,29 +37,20 @@ from trendline.profile import (
     HELP,
     KG_PER,
     Profile,
-    WeightUnit,
 )
 from trendline.settings import CHOICES, SETTINGS, change_settings, show_setting
 from trendline.store import NewerData, Store
-from trendline.targets import (
-    BREAK_DUE,
-    BREAK_OVERDUE,
-    MOST_CHANGE,
-    Week,
-    macro_weight,
-    macros,
-    weeks_cutting,
-)
+from trendline.targets import Week
 lazy from trendline.app import TrendlineApp
-lazy from trendline.model import KCAL_PER_KG
 lazy from trendline.report import overlaps
-lazy from trendline.week import (
-    missing_for,
-    past_week,
-    read_trend,
-    this_week,
-    weight_basis,
+lazy from trendline.summary import (
+    MOSTLY_GUESS,
+    NEEDS_TDEE,
+    NEEDS_WEIGHT,
+    needed,
+    summary,
 )
+lazy from trendline.week import missing_for, past_week, read_trend, this_week
 
 app = typer.Typer()
 log = typer.Typer(no_args_is_help=True, help="Log a day's numbers.")
@@ -74,11 +64,6 @@ app.add_typer(scales, name="scales")
 
 SUFFIXES = {"%": "body_fat"} | {short: name for name, short in SHORT.items()}
 METHODS = ("scale", "dexa", "eye", "skip")
-MOSTLY_GUESS = "This is still mostly a guess. It needs more days of data."
-NEEDS_TDEE = (
-    "For a TDEE, log some calories. For a starting guess, use trendline "
-    "profile to set your height, age, activity and formula."
-)
 
 DATA_DIR = platformdirs.user_data_path("trendline", appauthor=False)
 DataDir = Annotated[
@@ -468,19 +453,15 @@ def ask_sources(readings: list[Unsourced], scale: str) -> list[BodyFat]:
     return sourced
 
 
-def need_weight(history: list[Estimate]) -> None:
-    if not history:
-        typer.echo("Log a weight first, with trendline log weight.", err=True)
-        raise typer.Exit(1)
-
-
 @app.command("trend")
 def show_trend(ctx: typer.Context) -> None:
     """Your trend weight and TDEE, from your own weigh-ins and calories."""
     with input_errors(), Store(ctx.obj) as store:
         records = store.read()
         history, has_tdee = read_trend(records)
-        need_weight(history)
+        if not history:
+            typer.echo(NEEDS_WEIGHT, err=True)
+            raise typer.Exit(1)
         now, unit = history[-1], records.profile.weight_unit
         typer.echo(
             f"Trend weight on {now.date}: {now.weight_kg / KG_PER[unit]:.1f} {unit}"
@@ -492,12 +473,6 @@ def show_trend(ctx: typer.Context) -> None:
         typer.echo(f"TDEE: {now.tdee:.0f} kcal ({low:.0f} to {high:.0f})")
         if now.mostly_guess:
             typer.echo(MOSTLY_GUESS)
-
-
-def span(low: float, high: float, places: int = 0) -> str:
-    """A range such as 78 to 112, or one number when both ends look the same."""
-    ends = [f"{end:.{places}f}" for end in (low, high)]
-    return " to ".join(dict.fromkeys(ends))
 
 
 @breaks.command("add")
@@ -612,68 +587,6 @@ def change_day(
     typer.echo(f"Saved: {date.date()} is {name or 'back to usual'}")
 
 
-def show_week(week: Week, now: Estimate, unit: WeightUnit) -> None:
-    low, high = now.tdee_range
-    typer.echo(
-        f"Week from {week.start}, on a TDEE of {now.tdee:.0f} kcal "
-        f"({low:.0f} to {high:.0f}), last weighed {now.date}"
-    )
-    if now.mostly_guess:
-        typer.echo(MOSTLY_GUESS)
-    average = " on average" if week.varies else ""
-    typer.echo(f"Calories: {week.kcal} kcal a day{average}")
-    if week.limit == "results":
-        typer.echo(
-            "Over the last 4 weeks you lost weight close to your target rate, or faster, "
-            f"on this much, so it stays. Without that, this would be {week.without} kcal."
-        )
-        return
-    if week.limit == "too fast":
-        typer.echo(
-            "Over the last 4 weeks you lost weight much faster than your target rate, so "
-            f"this is higher. Without that, this would be {week.without} kcal. It goes up "
-            f"by at most {MOST_CHANGE} kcal a week."
-        )
-        return
-    if week.limit == "floor":
-        typer.echo(
-            "That's the least that keeps every day at your floor. Without it, this would "
-            f"be {week.without} kcal."
-        )
-    elif week.limit == "cap":
-        typer.echo(
-            f"Targets change by at most {MOST_CHANGE} kcal a week. Without that, this "
-            f"would be {week.without} kcal."
-        )
-    change = (week.kcal - now.tdee) * 7 / KCAL_PER_KG
-    if abs(change) < 0.005:
-        typer.echo("Expected: no change in weight")
-    else:
-        typer.echo(
-            f"Expected: {'lose' if change < 0 else 'gain'} "
-            f"{abs(change) / now.weight_kg:.2%} "
-            f"({abs(change) / KG_PER[unit]:.2f} {unit}) a week"
-        )
-
-
-def show_macros(profile: Profile, week: Week, per_kg: float) -> None:
-    grams = macros(profile, week.kcal, per_kg)
-    typer.echo(f"Protein: {span(*grams.protein)} g")
-    typer.echo(f"Fat: at least {grams.fat:.0f} g")
-    if not week.varies:
-        typer.echo(f"Carbs: {span(*grams.carbs)} g")
-    if any(0 in macros(profile, day.kcal, per_kg).carbs for day in week.ahead):
-        typer.echo("On some days, your protein and fat alone use up the calories.")
-
-
-def show_days(profile: Profile, week: Week, per_kg: float | None) -> None:
-    for day in week.ahead:
-        line = f"{day.date:%a %d %b}: {day.kcal} kcal"
-        if per_kg:
-            line += f", {span(*macros(profile, day.kcal, per_kg).carbs)} g carbs"
-        typer.echo(line + (f" ({day.type})" if day.type else ""))
-
-
 def confirm_replacing(week: Week, given: dict[dt.date, Week]) -> None:
     """Ask first, if a past week shares days with any that are saved."""
     lines = overlaps(week, given)
@@ -708,86 +621,15 @@ def show_targets(
                 typer.echo(f"  {gap}", err=True)
             raise typer.Exit(1)
         found = past_week(records, today) if start else this_week(records, today)
-        profile, coming = found.profile, found.rest
-        resting = coming is not None and coming.first <= today
-        if found.missing:
-            options = ", ".join(f"--{name.replace('_', '-')}" for name in found.missing)
-            typer.echo(f"Set these first with trendline profile: {options}", err=True)
-            raise typer.Exit(1)
-        need_weight(found.history)
-        week = found.offer or found.saved
-        if week is None or not found.has_tdee:
-            typer.echo(NEEDS_TDEE, err=True)
+        week = found.week
+        if week is None or found.needs:
+            typer.echo(needed(found), err=True)
             raise typer.Exit(1)
         if found.offer:
             if start:
                 confirm_replacing(week, records.given)
             store.save_target(week)
-        history, rests = found.history, records.breaks
-        given = {day: last for day, last in store.targets().items() if day <= today}
-        lean, aims = weight_basis(found, week)
-
-    now, unit = week.now, profile.weight_unit
-    kg = KG_PER[unit]
-    show_week(week, now, unit)
-
-    per_kg = macro_weight(lean, aims)
-    if per_kg:
-        show_macros(profile, week, per_kg)
-    if lean:
-        read, when = lean.reading, f"on {lean.reading.date}"
-        if read.method == "scale":
-            when = f"averaged over the 7 days to {read.date}"
-        amount, ends = f"{lean.kg / kg:.1f}", span(lean.low / kg, lean.high / kg, 1)
-        about = f"{amount} {unit}" + (f" ({ends})" if ends != amount else "")
-        typer.echo(f"Fat-free mass: {about}, from the {source(read)} {when}")
-        if read.date < history[0].date:
-            typer.echo(
-                "That's from before your first weigh-in, so it assumes you weighed the "
-                "same then. If you didn't, log your weight from that date."
-            )
-    elif aims:
-        typer.echo(
-            "Protein and fat are for your goal weight. To use your fat-free mass "
-            f"instead, log {wanted(profile)}."
-        )
-    else:
-        typer.echo(
-            f"For protein, fat and carbs, set a goal weight, or log {wanted(profile)}."
-        )
-
-    if week.varies:
-        show_days(profile, week, per_kg)
-
-    if coming and resting:
-        typer.echo(f"Break: until {coming.last}. Ask for targets again when it's over.")
-    elif coming:
-        typer.echo(
-            f"Break planned: {coming.first} to {coming.last}. Ask for targets again "
-            "when it starts."
-        )
-    elif profile.phase == "cutting":
-        weeks = weeks_cutting(history, rests, given, today)
-        if weeks >= BREAK_OVERDUE:
-            typer.echo(
-                f"Break overdue: you've been cutting for {weeks} weeks. Take two weeks at "
-                "your TDEE now, with trendline breaks add."
-            )
-        elif weeks >= BREAK_DUE:
-            typer.echo(
-                f"Break due: you've been cutting for {weeks} weeks. Plan two weeks at your "
-                f"TDEE before week {BREAK_OVERDUE}, with trendline breaks add."
-            )
-
-    for goal in aims:
-        typer.echo(
-            f"{'Milestone' if goal.milestone else 'Goal'}: "
-            f"{span(goal.low / kg, goal.high / kg, 1)} {unit} ({goal.name})"
-        )
-    if profile.goal_bmi and not profile.height_cm:
-        typer.echo("To see your goal BMI as a weight, set your height.")
-    if profile.goal_body_fat and not lean:
-        typer.echo(f"To see your goal body fat as a weight, log {wanted(profile)}.")
+    typer.echo(summary(found, week))
 
 
 @app.command("import")

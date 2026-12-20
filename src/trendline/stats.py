@@ -24,8 +24,8 @@ from trendline.graph import (
 )
 from trendline.profile import CM_PER, KG_PER, Profile
 from trendline.records import Records
-from trendline.targets import LeanMass, calories_on, lean_mass, macros, week_of
-from trendline.week import ThisWeek, per_kg_by_week
+from trendline.targets import LeanMass, lean_mass, macros, week_of
+from trendline.week import ThisWeek, calories_on, per_kg_by_week
 
 NO_WEIGHT = "Log a weight to see this."
 TITLES = {"weight": "Weight", "tdee": "TDEE", "kcal": "Calories"} | {
@@ -301,7 +301,7 @@ def day_targets(
 
 def food(found: ThisWeek, count: int) -> dict[str, Stat]:
     records, today = found.records, found.day
-    profile, given, changed = records.profile, records.given, records.changed
+    profile, given = records.profile, records.given
     per_kg = per_kg_by_week(found)
 
     def targets_on(day: dt.date, kcal: int | None) -> dict[str, tuple[float, ...]]:
@@ -312,7 +312,7 @@ def food(found: ThisWeek, count: int) -> dict[str, Stat]:
     now = targets_on(today, given[week].kcal if week else None)
 
     days = days_to(today - dt.timedelta(days=1), count)
-    then = [targets_on(day, calories_on(day, profile, given, changed)) for day in days]
+    then = [targets_on(day, calories_on(day, records)) for day in days]
     eaten = {entry.date: entry for entry in records.food}
     stats = {}
     for name in ("kcal", *NUTRIENTS):
