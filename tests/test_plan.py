@@ -1,18 +1,14 @@
 import re
-from datetime import date, timedelta
+from datetime import date
 
 import pytest
-from factories import accept, log_loss, save_week
+from factories import accept, days_ago, log_loss, save_week
 from textual.events import MouseDown, MouseUp
 from textual.widgets import OptionList
 
 from trendline.entries import BodyFat, Food, WeighIn
 from trendline.profile import WEEKDAYS, Profile
 from trendline.store import Store
-
-
-def days_ago(days):
-    return date.today() - timedelta(days=days)
 
 
 def rows(pilot, table):

@@ -1,6 +1,7 @@
-from datetime import date, timedelta
+from datetime import date
 
 import pytest
+from factories import days_ago
 from textual.widgets import DataTable, Input, Label, OptionList
 from textual.widgets._footer import FooterKey
 
@@ -35,10 +36,6 @@ def test_a_new_user_is_asked_to_set_up(drive, data_dir):
     assert profile.height_cm == pytest.approx(170.18)
     assert profile.goal_weight_kg == pytest.approx(74.84, abs=0.01)
     assert (profile.protein, profile.fat_floor) == ((1.8, 1.8), 0.6)
-
-
-def days_ago(days):
-    return date.today() - timedelta(days=days)
 
 
 def rows(pilot):

@@ -1,9 +1,8 @@
 import re
-from datetime import date, timedelta
 from itertools import pairwise
 
 import pytest
-from factories import save_week
+from factories import days_ago, save_week
 from textual.widgets import Input
 
 from trendline.charts import BAND
@@ -11,10 +10,6 @@ from trendline.entries import Food, Measurements, WeighIn
 from trendline.profile import Profile
 from trendline.store import Store
 from trendline.targets import Break
-
-
-def days_ago(days):
-    return date.today() - timedelta(days=days)
 
 
 def chart(pilot):

@@ -11,6 +11,10 @@ from trendline.targets import Week, rate_used, split
 from trendline.week import this_week
 
 
+def days_ago(days):
+    return date.today() - timedelta(days=days)
+
+
 def workbook(path: Path, sheets: dict[str, list[list]]) -> Path:
     book = Workbook()
     del book["Sheet"]

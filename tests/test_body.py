@@ -1,17 +1,13 @@
-from datetime import date, timedelta
+from datetime import timedelta
 
 import pytest
-from factories import JAN, in_inches, reading, scale_reading, steady_loss
+from factories import JAN, days_ago, in_inches, reading, scale_reading, steady_loss
 from textual.widgets import DataTable
 
 from trendline.body import bra_size, compare_scales, dress_size, scale_lines
 from trendline.entries import BodyFat, Measurements, WeighIn
 from trendline.profile import Profile
 from trendline.store import Store
-
-
-def days_ago(days):
-    return date.today() - timedelta(days=days)
 
 
 def table(pilot):

@@ -5,6 +5,7 @@ import pytest
 from factories import (
     JAN,
     accept,
+    days_ago,
     log_loss,
     log_readings,
     reading,
@@ -19,10 +20,6 @@ from trendline.records import Records
 from trendline.store import Store
 from trendline.targets import lean_mass
 from trendline.week import plan_week
-
-
-def days_ago(days):
-    return date.today() - timedelta(days=days)
 
 
 def shown(result, label):
