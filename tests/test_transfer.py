@@ -306,6 +306,7 @@ GOOD = "date,weight_kg\n2026-01-01,90\n"
     [
         pytest.param("a.csv", "date,wieght_kg\n2026-01-02,90\n", id="misspelt column"),
         pytest.param("a.csv", GOOD + "03/01/2026,90\n", id="ambiguous date"),
+        pytest.param("a.csv", GOOD + "2026-1-5,90\n", id="short date"),
         pytest.param("a.csv", GOOD + ",91\n", id="date missing"),
         pytest.param("a.csv", GOOD + "2026-01-02,9O\n", id="typo in a number"),
         pytest.param("a.csv", GOOD + "2026-01-01,91\n", id="same day twice"),

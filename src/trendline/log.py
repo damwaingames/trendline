@@ -12,7 +12,7 @@ from textual.widgets import Button, DataTable, Input, Label, OptionList
 
 from trendline.describe import describe, describe_day, describe_fully, short_date
 from trendline.dialogs import Ask, Dialog, Pick
-from trendline.entries import KINDS, Entry, WeighIn
+from trendline.entries import KINDS, Entry, not_in_future, read_date
 from trendline.logging_dialogs import daily_dialog, measurements_dialog
 from trendline.page import DAY, Page, months_away
 from trendline.profile import Profile
@@ -48,8 +48,7 @@ class GoTo(Dialog):
                 yield Button("Cancel Esc", id="cancel")
 
     def save(self) -> None:
-        date = self.query_one("#date", Input).value
-        self.day = WeighIn.model_validate({"date": date}).date
+        self.day = not_in_future(read_date(self.query_one("#date", Input).value))
 
     def on_input_submitted(self) -> None:
         self.action_save()

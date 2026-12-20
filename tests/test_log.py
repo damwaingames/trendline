@@ -100,6 +100,7 @@ def test_swapped_weight_and_calories_in_pounds_are_questioned(run, saved):
         pytest.param(("weight", "nan"), id="not a number"),
         pytest.param(("weight", "9O.1"), id="typo"),
         pytest.param(("weight", "90.1", "--date", "2999-01-01"), id="future"),
+        pytest.param(("weight", "90.1", "--date", "2026-1-5"), id="short date"),
     ],
 )
 def test_mistakes_are_rejected_without_saving(run, args):

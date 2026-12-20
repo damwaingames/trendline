@@ -21,6 +21,7 @@ from trendline.entries import (
     explain,
     number,
     percent_range,
+    read_date,
 )
 from trendline.files import FileProblem, Unsourced
 from trendline.planning import (
@@ -70,11 +71,24 @@ DataDir = Annotated[
     Path,
     typer.Option(envvar="TRENDLINE_DATA_DIR", help="Where your data is kept."),
 ]
+
+
+def typed_date(text: str) -> dt.date:
+    with input_errors():
+        return read_date(text)
+
+
 Date = Annotated[
-    dt.datetime | None,
+    dt.date | None,
     typer.Option(
-        "--date", formats=["%Y-%m-%d"], help="The entry's date, such as 2026-01-31."
+        "--date",
+        parser=typed_date,
+        metavar="YYYY-MM-DD",
+        help="The entry's date, such as 2026-01-31.",
     ),
+]
+GivenDate = Annotated[
+    dt.date, typer.Argument(parser=typed_date, help="Such as 2026-01-31.")
 ]
 
 
@@ -211,30 +225,26 @@ def log_values(
 
 
 def log_reading(
-    ctx: typer.Context, method: str, body_fat: str, date: dt.datetime | None
+    ctx: typer.Context, method: str, body_fat: str, date: dt.date | None
 ) -> None:
     with input_errors(), Store(ctx.obj) as store:
         low, high = percent_range(body_fat)
-        reading = {"date": day_or(date, dt.date.today()), "method": method}
+        reading = {"date": date or dt.date.today(), "method": method}
         fat = BodyFat.model_validate(reading | {"low": low, "high": high})
         record(store, store.profile(), [fat])
-
-
-def day_or(date: dt.datetime | None, default: dt.date) -> dt.date:
-    return date.date() if date else default
 
 
 @log.command("weight")
 def log_weight(ctx: typer.Context, values: list[str], date: Date = None) -> None:
     """Weight, and body fat if you have it: 90.1 30%. Today unless you give a date."""
-    day = day_or(date, dt.date.today())
+    day = date or dt.date.today()
     log_values(ctx, values, weighed=day)
 
 
 @log.command("food")
 def log_food(ctx: typer.Context, values: list[str], date: Date = None) -> None:
     """Calories, macros and fibre: 2400 180p 70f 250c 35fi. Yesterday by default."""
-    day = day_or(date, dt.date.today() - dt.timedelta(days=1))
+    day = date or dt.date.today() - dt.timedelta(days=1)
     log_values(ctx, values, eaten=day)
 
 
@@ -244,7 +254,7 @@ def log_all(ctx: typer.Context, values: list[str], date: Date = None) -> None:
 
     Body fat, macros and fibre (35fi) can go anywhere. With --date, food goes on the day before it.
     """
-    day = day_or(date, dt.date.today())
+    day = date or dt.date.today()
     log_values(ctx, values, weighed=day, eaten=day - dt.timedelta(days=1))
 
 
@@ -265,7 +275,7 @@ def log_measurements(ctx: typer.Context, date: Date = None) -> None:
     """Asks for each measurement in turn. Press Enter to skip one or keep what's there."""
     with input_errors(), Store(ctx.obj) as store:
         unit = store.profile().measurement_unit
-        day = day_or(date, dt.date.today())
+        day = date or dt.date.today()
         old = store.find(Measurements(date=day))
         if old:
             typer.confirm(f"{day} already has measurements. Change them?", abort=True)
@@ -301,13 +311,13 @@ def log_measurements(ctx: typer.Context, date: Date = None) -> None:
 @log.command("remove")
 def remove_entry(
     ctx: typer.Context,
-    date: Annotated[dt.datetime, typer.Argument(formats=["%Y-%m-%d"])],
+    date: GivenDate,
 ) -> None:
     """Shows what's logged on a date, and asks which one to remove."""
     with input_errors(), Store(ctx.obj) as store:
-        profile, entries = store.profile(), store.on(date.date())
+        profile, entries = store.profile(), store.on(date)
         if not entries:
-            typer.echo(f"Nothing is logged on {date.date()}.", err=True)
+            typer.echo(f"Nothing is logged on {date}.", err=True)
             raise typer.Exit(1)
         for place, entry in enumerate(entries, 1):
             typer.echo(f"{place}. {describe(entry, profile)}")
@@ -432,10 +442,7 @@ def ask_sources(readings: list[Unsourced], scale: str) -> list[BodyFat]:
             device = typer.prompt("Which scale, and which mode?", default=scale)
 
         def until(text: str, first: dt.date = first) -> dt.date:
-            try:
-                day = dt.date.fromisoformat(text)
-            except ValueError:
-                raise typer.BadParameter("give a date like 2026-01-31") from None
+            day = typed_date(text)
             if day < first:
                 raise typer.BadParameter(f"that's before {first}")
             return day
@@ -478,19 +485,22 @@ def show_trend(ctx: typer.Context) -> None:
 @breaks.command("add")
 def add_break(
     ctx: typer.Context,
-    start: Annotated[dt.datetime, typer.Argument(formats=["%Y-%m-%d"])],
+    start: GivenDate,
     until: Annotated[
-        dt.datetime | None,
-        typer.Option(formats=["%Y-%m-%d"], help="The last day. Two weeks if left out."),
+        dt.date | None,
+        typer.Option(
+            parser=typed_date,
+            metavar="YYYY-MM-DD",
+            help="The last day. Two weeks if left out.",
+        ),
     ] = None,
 ) -> None:
     """Two weeks at your TDEE, or as long as you say. Past or future.
 
     Adding one with the same start changes when it ends.
     """
-    first, last = start.date(), until.date() if until else None
     with input_errors(), Store(ctx.obj) as store:
-        first, last = set_break(store, first, last, old=first)
+        first, last = set_break(store, start, until, old=start)
     typer.echo(f"Saved: a break from {first} to {last}")
 
 
@@ -505,13 +515,13 @@ def list_breaks(ctx: typer.Context) -> None:
 @breaks.command("remove")
 def remove_break(
     ctx: typer.Context,
-    start: Annotated[dt.datetime, typer.Argument(formats=["%Y-%m-%d"])],
+    start: GivenDate,
 ) -> None:
     """Remove the break that starts on a date."""
     with input_errors(), Store(ctx.obj) as store:
-        if not store.remove_break(start.date()):
-            raise typer.BadParameter(f"no break starts on {start.date()}")
-    typer.echo(f"Removed: the break from {start.date()}")
+        if not store.remove_break(start):
+            raise typer.BadParameter(f"no break starts on {start}")
+    typer.echo(f"Removed: the break from {start}")
 
 
 @scales.command("rename")
@@ -574,7 +584,7 @@ def remove_day_type(ctx: typer.Context, name: str) -> None:
 @days.command("change")
 def change_day(
     ctx: typer.Context,
-    date: Annotated[dt.datetime, typer.Argument(formats=["%Y-%m-%d"])],
+    date: GivenDate,
     name: Annotated[
         str | None, typer.Argument(help="Leave out to go back to the usual one.")
     ] = None,
@@ -583,8 +593,8 @@ def change_day(
     with input_errors(), Store(ctx.obj) as store:
         if name is not None:
             name = known_type(store.profile(), name)
-        store.change_day(date.date(), name)
-    typer.echo(f"Saved: {date.date()} is {name or 'back to usual'}")
+        store.change_day(date, name)
+    typer.echo(f"Saved: {date} is {name or 'back to usual'}")
 
 
 def confirm_replacing(week: Week, given: dict[dt.date, Week]) -> None:
@@ -601,16 +611,17 @@ def confirm_replacing(week: Week, given: dict[dt.date, Week]) -> None:
 def show_targets(
     ctx: typer.Context,
     start: Annotated[
-        dt.datetime | None,
+        dt.date | None,
         typer.Option(
             "--from",
-            formats=["%Y-%m-%d"],
+            parser=typed_date,
+            metavar="YYYY-MM-DD",
             help="Work out the week from a past date, as if you'd asked then.",
         ),
     ] = None,
 ) -> None:
     """This week's calories and macros, for your phase and rate."""
-    today = day_or(start, dt.date.today())
+    today = start or dt.date.today()
     if today > dt.date.today():
         raise typer.BadParameter(f"{today} is in the future")
     with input_errors(), Store(ctx.obj) as store:
