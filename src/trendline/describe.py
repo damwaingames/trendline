@@ -111,6 +111,11 @@ def save_far_weight(far: Far, profile: Profile) -> str:
     return question
 
 
+def save_high_calories(kcal: float) -> str:
+    """Whether to save a day's calories that look like a typo."""
+    return f"Save {kcal:g} kcal? Check it doesn't have an extra digit."
+
+
 def describe_fully(entry: Entry, profile: Profile) -> str:
     """With each measurement, which `describe` leaves out."""
     if not isinstance(entry, Measurements):

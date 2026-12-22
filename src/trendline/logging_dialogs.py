@@ -18,10 +18,12 @@ from trendline.describe import (
     ends,
     label,
     save_far_weight,
+    save_high_calories,
     short_date,
 )
 from trendline.dialogs import Ask, Dialog
 from trendline.entries import (
+    ASK_KCAL,
     BodyFat,
     Entry,
     Food,
@@ -230,15 +232,17 @@ class EntriesDialog(Dialog[None]):
         self.app.push_screen(Ask(question), move)
 
     def question(self) -> str | None:
-        records = self.store.read()
+        records, asked = self.store.read(), []
         for panel in self.panels:
             for entry in panel.changes():
                 match entry:
                     case WeighIn(weight_kg=float(kg)):
                         far = far_from_trend(records, entry.date, kg)
                         if far:
-                            return save_far_weight(far, records.profile)
-        return None
+                            asked.append(save_far_weight(far, records.profile))
+                    case Food(kcal=float(kcal)) if kcal > ASK_KCAL:
+                        asked.append(save_high_calories(kcal))
+        return "\n\n".join(asked) or None
 
     def save(self) -> None:
         changed = [*panel.changes() for panel in self.panels]

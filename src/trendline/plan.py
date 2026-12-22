@@ -76,8 +76,6 @@ class TypeDialog(Form[None]):
 
     def save(self) -> None:
         name = self.old or self.typed("name")
-        if not name:
-            raise ValueError("Give it a name.")
         known = spelled(self.store.profile(), name)
         if not self.old and known in self.store.profile().day_types:
             raise ValueError(f"You already have {known}. Enter on it changes it.")

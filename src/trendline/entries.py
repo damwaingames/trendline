@@ -10,6 +10,7 @@ from pydantic import (
     ConfigDict,
     Field,
     ValidationError,
+    ValidationInfo,
     model_validator,
 )
 
@@ -55,7 +56,16 @@ def not_in_future(day: dt.date) -> dt.date:
     return day
 
 
-Day = Annotated[dt.date, AfterValidator(not_in_future)]
+# Saved entries are read with this, as one can be from tomorrow: after flying west over
+# the date line, say, or if the clock was wrong. Refusing it would lock up all the data.
+SAVED = "saved"
+
+
+def _day(day: dt.date, info: ValidationInfo) -> dt.date:
+    return day if info.context == SAVED else not_in_future(day)
+
+
+Day = Annotated[dt.date, AfterValidator(_day)]
 Amount = Annotated[float, Field(ge=0)]
 Percent = Annotated[float, Field(gt=0, lt=100)]
 Length = Annotated[float, Field(gt=0, lt=500)]
@@ -112,6 +122,10 @@ class BodyFat(Entry):
         if self.span and self.span[0] > self.span[1]:
             raise ValueError("the low end of the range is above the high end")
         return self
+
+
+# Logging more kcal than this in a day asks first, in case it has an extra zero.
+ASK_KCAL = 10_000
 
 
 class Food(Entry):

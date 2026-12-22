@@ -17,8 +17,10 @@ from trendline.describe import (
     describe,
     label,
     save_far_weight,
+    save_high_calories,
 )
 from trendline.entries import (
+    ASK_KCAL,
     KINDS,
     BodyFat,
     Entry,
@@ -239,6 +241,8 @@ def log_values(
             far = far_from_trend(store.read(), weighed, kg)
             if far:
                 typer.confirm(save_far_weight(far, profile), abort=True)
+        if eaten and found["kcal"] > ASK_KCAL:
+            typer.confirm(save_high_calories(found["kcal"]), abort=True)
         record(store, profile, entries)
 
 

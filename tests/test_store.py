@@ -1,7 +1,7 @@
 import sqlite3
-from datetime import date
+from datetime import date, timedelta
 
-from factories import week_of_targets
+from factories import days_ago, log_loss, week_of_targets
 from pydantic import TypeAdapter
 
 from trendline.entries import Food, Measurements
@@ -93,3 +93,29 @@ def test_a_day_type_stays_whole_if_removing_it_fails(run, data_dir):
     with Store(data_dir) as store:
         assert store.profile().day_types == {"boxing": 300}
         assert store.changed_days() == {date(2026, 1, 1): "boxing"}
+
+
+def test_an_entry_from_tomorrow_can_still_be_read_and_removed(
+    run, drive, settled, data_dir
+):
+    """As after flying west over the date line, or logging with the clock wrong."""
+    tomorrow = date.today() + timedelta(days=1)
+    with Store(data_dir) as store:
+        log_loss(store, end=days_ago(0))
+    saved = sqlite3.connect(data_dir / "trendline.db")
+    saved.execute("INSERT INTO weigh_in VALUES (?, 80)", [str(tomorrow)])
+    saved.commit()
+    saved.close()
+
+    assert run("trend").exit_code == 0
+
+    async def steps(pilot):
+        for page in "12345":
+            await pilot.press(page)
+            await pilot.pause()
+
+    drive(steps)
+
+    assert run("log", "remove", tomorrow, answers="1\n").exit_code == 0
+    with Store(data_dir) as store:
+        assert tomorrow not in store.read().weights

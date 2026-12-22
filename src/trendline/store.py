@@ -7,7 +7,15 @@ from typing import Self
 
 from pydantic import TypeAdapter
 
-from trendline.entries import KINDS, BodyFat, Entry, Food, Measurements, WeighIn
+from trendline.entries import (
+    KINDS,
+    SAVED,
+    BodyFat,
+    Entry,
+    Food,
+    Measurements,
+    WeighIn,
+)
 from trendline.profile import Profile
 from trendline.records import Records
 from trendline.targets import Break, Week
@@ -61,6 +69,10 @@ class NewerData(Exception):
 @cache
 def _plans() -> TypeAdapter[Week]:
     return TypeAdapter(Week)
+
+
+def _entry[E: Entry](kind: type[E], row: sqlite3.Row) -> E:
+    return kind.model_validate(dict(row), context=SAVED)
 
 
 def _same(entry: Entry) -> str:
@@ -118,7 +130,7 @@ class Store:
 
     def on(self, day: dt.date) -> list[Entry]:
         return [
-            kind.model_validate(dict(row))
+            _entry(kind, row)
             for kind in KINDS
             for row in self._db.execute(
                 f"SELECT * FROM {kind.table} WHERE date = ?", [str(day)]
@@ -131,11 +143,11 @@ class Store:
             f"SELECT * FROM {like.table} WHERE {_same(like)}",
             like.model_dump(mode="json"),
         ).fetchone()
-        return type(like).model_validate(dict(row)) if row else None
+        return _entry(type(like), row) if row else None
 
     def all[E: Entry](self, kind: type[E]) -> list[E]:
         rows = self._db.execute(f"SELECT * FROM {kind.table} ORDER BY date")
-        return [kind.model_validate(dict(row)) for row in rows]
+        return [_entry(kind, row) for row in rows]
 
     def targets(self) -> dict[dt.date, Week]:
         """What was given for each week, by the week's first day."""
