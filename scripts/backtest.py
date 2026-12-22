@@ -15,7 +15,15 @@ from statistics import fmean, linear_regression
 
 import typer
 
-from trendline.feedback import AHEAD, NEAR, Days, between, likelihood, near
+from trendline.feedback import (
+    AHEAD,
+    NEAR,
+    Days,
+    between,
+    forecast_miss,
+    likelihood,
+    near,
+)
 from trendline.model import KCAL_PER_KG, Settings, estimates, follow
 from trendline.store import Store
 
@@ -47,12 +55,8 @@ def judge(
 ) -> None:
     misses = []
     for day in starts:
-        end = day + AHEAD
-        balance = fmean(between(calories, day, end)) - tdee_on(day)
-        forecast = balance * AHEAD.days / KCAL_PER_KG
-        misses.append(
-            forecast - (fmean(near(weights, end)) - fmean(near(weights, day)))
-        )
+        kcal = fmean(between(calories, day, day + AHEAD))
+        misses.append(forecast_miss(weights, day, kcal, tdee_on(day)))
     week = dt.timedelta(days=7)
     moves = [abs(tdee_on(day + week) - tdee_on(day)) for day in starts]
     typer.echo(

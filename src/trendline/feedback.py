@@ -1,18 +1,20 @@
-"""How well the model predicts someone's weight, in numbers that are safe to share.
+"""How well the model predicts someone's weight, for them to share if they choose to.
 
 Nobody knows their true TDEE, so these are scores for what can be checked: the next
-weigh-in, and the change in weight over 4 weeks. Scores from different people can be
-added up to find the settings that suit everyone best.
+weigh-in, and the change in weight over 4 weeks. Both are in kg. If either was a share
+of their weight, comparing the two would give a rough idea of what they weigh.
 """
 
 import datetime as dt
 import math
-from collections.abc import Iterable
-from dataclasses import replace
-from statistics import fmean
+from collections.abc import Collection, Iterable
+from dataclasses import asdict, replace
+from itertools import pairwise
+from statistics import fmean, median
+from typing import NamedTuple
 
 from trendline.estimate import Estimate, set_aside
-from trendline.model import KCAL_PER_KG, Miss, Settings, follow, formula_tdee
+from trendline.model import KCAL_PER_KG, Miss, Settings, follow
 from trendline.records import Records
 
 AHEAD = dt.timedelta(days=28)
@@ -39,21 +41,29 @@ TRIED = {
 INTRO = """\
 # How well trendline predicted your weight, for improving how it works out TDEE.
 # trendline doesn't send this anywhere. It has none of your weights, calories, TDEE,
-# dates, body fat or measurements.
+# dates, body fat or measurements. From the scores, someone who knows how trendline
+# works could make a rough guess at whether you eat more on days you don't log.
 """
 ABOUT_SCORES = """\
-# For the settings now, then with one of them lower or higher:
+# With the settings above, then with one of them changed:
 #   how well it predicted your next weigh-in (higher is better)
-#   how far out its 4-week predictions were, as a % of your weight (lower is better)
-#   which way it was out on average: + if you weighed less than it predicted
+#   how far out its 4-week predictions were, in kg (lower is better)
+#   which way they were out on average: + if you weighed less than it predicted
 """
 
 Days = dict[dt.date, float]
-Found = list[tuple[Estimate, Miss | None]]
+
+
+class Scores(NamedTuple):
+    next_weigh_in: float
+    four_weeks_kg: float
+    # Above zero if they weighed less than it predicted.
+    direction_kg: float
 
 
 def between(days: Days, start: dt.date, end: dt.date) -> list[float]:
-    return [value for day, value in days.items() if start <= day < end]
+    dates = (start + dt.timedelta(days=n) for n in range((end - start).days))
+    return [days[on] for on in dates if on in days]
 
 
 def near(weights: Days, day: dt.date) -> list[float]:
@@ -61,13 +71,29 @@ def near(weights: Days, day: dt.date) -> list[float]:
     return between(weights, day - NEAR, day + NEAR + dt.timedelta(days=1))
 
 
-def likelihood(found: Iterable[tuple[Estimate, Miss | None]], ready: dt.date) -> float:
+def likelihood(
+    found: Iterable[tuple[Estimate, Miss | None]],
+    ready: dt.date,
+    skip: Collection[dt.date] = (),
+) -> float:
     """Average log likelihood of each weigh-in, given everything before it."""
-    misses = [miss for day, miss in found if miss and day.date >= ready]
+    misses = [
+        miss
+        for day, miss in found
+        if miss and day.date >= ready and day.date not in skip
+    ]
     return fmean(-(math.log(m.variance) + m.kg**2 / m.variance) / 2 for m in misses)
 
 
-def forecast_starts(weights: Days, calories: Days) -> list[dt.date]:
+def forecast_miss(weights: Days, day: dt.date, kcal: float, tdee: float) -> float:
+    """How many kg out it is to predict 4 weeks from what they ate and their TDEE."""
+    expected = (kcal - tdee) * AHEAD.days / KCAL_PER_KG
+    return expected - (fmean(near(weights, day + AHEAD)) - fmean(near(weights, day)))
+
+
+def forecast_starts(
+    weights: Days, calories: Days, odd: Collection[dt.date]
+) -> list[dt.date]:
     """A day a week from which 4 weeks can be predicted and then checked."""
     first = max(min(weights), min(calories)) + WARM_UP
     last = max(weights) - AHEAD
@@ -80,74 +106,101 @@ def forecast_starts(weights: Days, calories: Days) -> list[dt.date]:
             min(len(before), len(after)) >= 14
             and abs(fmean(after) - fmean(before)) <= STEADY_KCAL
             and min(len(near(weights, on)) for on in (day, day + AHEAD)) >= 2
+            and not any(day - NEAR <= on <= day + AHEAD + NEAR for on in odd)
         )
 
     return [day for day in days if usable(day)]
 
 
-def forecast_miss(
-    history: dict[dt.date, Estimate], weights: Days, calories: Days, day: dt.date
+def eaten_after(
+    history: dict[dt.date, Estimate], calories: Days, day: dt.date
 ) -> float:
-    """How far out the change over 4 weeks was, as a % of their weight."""
-    eaten = between(calories, day, day + AHEAD)
+    """What they ate a day over the next 4 weeks.
+
+    Days they don't log count as the model would have counted them by then.
+    """
+    logged = between(calories, day, day + AHEAD)
     before = [
         history[on] for n in range(28) if (on := day - dt.timedelta(n)) in history
     ]
     more = [then.unlogged_kcal for then in before if then.date not in calories]
-    # Days they don't log count as the model would count them.
-    kcal = fmean(eaten)
-    if more:
-        kcal += fmean(more) * (AHEAD.days - len(eaten)) / AHEAD.days
-    expected = (kcal - history[day].tdee) * AHEAD.days / KCAL_PER_KG
-    weighed = fmean(near(weights, day))
-    return 100 * (expected - fmean(near(weights, day + AHEAD)) + weighed) / weighed
+    missed = 1 - len(logged) / AHEAD.days
+    return fmean(logged) + (fmean(more) * missed if more else 0)
+
+
+def measure(weights: Days, calories: Days) -> dict[str, Scores]:
+    """Scores for the settings now, and for each one that's tried."""
+    if not weights or not calories:
+        raise ValueError("Log your weight and food first.")
+
+    # Without the formula's first guess, as that depends on their height and age.
+    odd = set_aside([day for day, _ in follow(weights, calories, None, NOW)])
+    starts = forecast_starts(weights, calories, odd)
+    if len(starts) < FEWEST_FORECASTS:
+        raise ValueError(
+            "There isn't enough to go on yet. It takes about 4 months of weighing in at "
+            "least twice a week and logging food on at least half of days."
+        )
+    # A typo, or a change of scale, would count for more than everything else together.
+    # The weigh-in after one is a surprise too.
+    days = sorted(weights)
+    skip = odd | {later for day, later in pairwise(days) if day in odd}
+
+    def scores(settings: Settings) -> Scores:
+        found = list(follow(weights, calories, None, settings))
+        history = {day.date: day for day, _ in found}
+        misses = [
+            forecast_miss(
+                weights, day, eaten_after(history, calories, day), history[day].tdee
+            )
+            for day in starts
+        ]
+        return Scores(
+            likelihood(found, min(starts), skip),
+            fmean(map(abs, misses)),
+            fmean(misses),
+        )
+
+    return {"now": scores(NOW)} | {
+        f"{name} {value}": scores(replace(NOW, **{name: value}))
+        for name, values in TRIED.items()
+        for value in values
+    }
+
+
+def usual_week(days: Days, first: dt.date, weeks: int) -> int:
+    """On how many days they log it, leaving out weeks when they didn't at all."""
+    starts = [first + dt.timedelta(weeks=n) for n in range(weeks)]
+    counts = [len(between(days, on, on + dt.timedelta(days=7))) for on in starts]
+    return round(median([count for count in counts if count]))
 
 
 def feedback(records: Records, version: str) -> str:
     """The file's text. It's TOML, so that it's easy to read and to add up."""
-    weights, calories = dict(records.weights), records.calories
-    if not weights or not calories:
-        raise ValueError("Log your weight and food first.")
-    guess = formula_tdee(records.profile, weights[min(weights)])
-
-    def run(settings: Settings) -> Found:
-        return list(follow(weights, calories, guess, settings))
-
-    # A typo would count for more than everything else together.
-    for day in set_aside([day for day, _ in run(NOW)]):
-        del weights[day]
-    starts = forecast_starts(weights, calories)
-    if len(starts) < FEWEST_FORECASTS:
-        raise ValueError(
-            "There isn't enough to go on yet. It takes about 4 months of logging your "
-            "weight and food on most days."
-        )
-
-    def scores(settings: Settings) -> str:
-        found = run(settings)
-        history = {day.date: day for day, _ in found}
-        misses = [forecast_miss(history, weights, calories, day) for day in starts]
-        return (
-            f"[{likelihood(found, min(starts)):.4f}, "
-            f"{fmean(map(abs, misses)):.2f}, {fmean(misses):.2f}]"
-        )
-
-    rows = {"now": scores(NOW)}
-    for name, values in TRIED.items():
-        for way, value in zip(("lower", "higher"), values, strict=True):
-            rows[f"{name}_{way}"] = scores(replace(NOW, **{name: value}))
-
+    weights, calories = records.weights, records.calories
+    scores = measure(weights, calories)
     first = max(min(weights), min(calories))
-    last = min(max(weights), max(calories))
-    weeks = ((last - first).days + 1) / 7
-    end = last + dt.timedelta(days=1)
-    lines = [
-        f'version = "{version}"',
-        "# To the nearest 4.",
-        f"weeks = {4 * round(weeks / 4)}",
-        "# In a usual week.",
-        f"weigh_ins = {round(len(between(weights, first, end)) / weeks)}",
-        f"days_of_food = {round(len(between(calories, first, end)) / weeks)}",
-    ]
-    table = [f"{name} = {row}" for name, row in rows.items()]
-    return "\n".join([INTRO, *lines, "", f"{ABOUT_SCORES}[scores]", *table, ""])
+    weeks = (min(max(weights), max(calories)) - first).days // 7
+    return "\n".join(
+        [
+            INTRO,
+            f'version = "{version}"',
+            "# To the nearest 4.",
+            f"weeks = {4 * round(weeks / 4)}",
+            "# In a usual week.",
+            f"weigh_ins = {usual_week(weights, first, weeks)}",
+            f"days_of_food = {usual_week(calories, first, weeks)}",
+            "",
+            "# How trendline's model is set up. These aren't about you.",
+            "[settings]",
+            *(f"{name} = {value}" for name, value in asdict(NOW).items()),
+            "",
+            f"{ABOUT_SCORES}[scores]",
+            *(
+                f'"{name}" = [{row.next_weigh_in:.3f}, {row.four_weeks_kg:.2f}, '
+                f"{row.direction_kg:.2f}]"
+                for name, row in scores.items()
+            ),
+            "",
+        ]
+    )

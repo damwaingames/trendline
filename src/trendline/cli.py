@@ -721,6 +721,8 @@ def feedback_file(
 ) -> None:
     """Write a file on how well trendline predicts your weight. It isn't sent anywhere."""
     with input_errors(), Store(ctx.obj) as store:
+        if path.suffix.lower() != ".toml":
+            raise FileProblem(f"{path.name} needs to end in .toml")
         try:
             text = feedback(store.read(), version("trendline"))
         except ValueError as error:

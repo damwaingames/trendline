@@ -1,11 +1,13 @@
 import tomllib
 from datetime import timedelta
 from random import Random
+from statistics import fmean
 
 import pytest
 from factories import person
 
 from trendline.entries import BodyFat, Food, Measurements, WeighIn
+from trendline.feedback import measure
 from trendline.profile import Profile
 from trendline.store import Store
 
@@ -35,42 +37,74 @@ def test_added_up_scores_show_that_scales_are_noisier_than_expected(shared):
         chance = Random(seed)
         noisy = {on: kg + chance.gauss(0, 1) for on, kg in weights.items()}
         found = tomllib.loads(shared(f"person{seed}", noisy, calories))
-        for name, (next_weigh_in, *_) in found["scores"].items():
+        for name, (next_weigh_in, out, direction) in found["scores"].items():
+            assert out > abs(direction)
             total[name] = total.get(name, 0) + next_weigh_in
 
-    assert max(total, key=total.__getitem__) == "noise_sd_higher"
+    assert max(total, key=total.__getitem__) == "noise_sd 0.7"
 
 
 def test_nothing_private_is_in_the_file(shared):
-    """Only these names, and nothing that depends on dates or what else they've logged."""
+    """It's the same for someone 55 kg heavier who eats and burns 900 kcal more."""
     weights, calories = person(1, 2500, days=200)
     text = shared("person", weights, calories)
     found = tomllib.loads(text)
-
-    assert set(found) == {"version", "weeks", "weigh_ins", "days_of_food", "scores"}
-    assert all(len(row) == 3 for row in found["scores"].values())
-
     later = timedelta(days=100)
     first = min(weights) + later
+
+    names = {"version", "weeks", "weigh_ins", "days_of_food", "settings", "scores"}
+    assert set(found) == names
     assert text == shared(
-        "later",
-        {on + later: kg for on, kg in weights.items()},
-        {on + later: kcal for on, kcal in calories.items()},
+        "other",
+        {on + later: kg + 55 for on, kg in weights.items()},
+        {on + later: kcal + 900 for on, kcal in calories.items()},
         BodyFat(date=first, method="scale", device="Bathroom", low=31, high=31),
         Measurements(date=first, waist_cm=91),
-        profile=Profile(goal_weight_kg=77, phase="cutting", rate=0.6),
+        profile=Profile(
+            goal_weight_kg=77,
+            phase="cutting",
+            rate=0.6,
+            height_cm=181,
+            age=52,
+            activity=1.7,
+            formula="midway",
+        ),
     )
 
 
-def test_a_mistyped_weigh_in_hardly_changes_the_scores(shared):
-    weights, calories = person(1, 2500, days=200)
-    typo = weights | {min(weights) + timedelta(days=120): 9.1}
-    right, wrong = (
-        tomllib.loads(shared(name, kg, calories))["scores"]["now"]
-        for name, kg in (("right", weights), ("typo", typo))
-    )
+@pytest.mark.parametrize(
+    ("falls", "low", "high"),
+    [
+        pytest.param(-6, 0.5, 2, id="TDEE climbs, so they lose more than predicted"),
+        pytest.param(0, -0.3, 0.3, id="TDEE is steady"),
+        pytest.param(6, -2, -0.5, id="TDEE falls, so they lose less than predicted"),
+    ],
+)
+def test_4_week_scores_show_which_way_tdee_is_moving(falls, low, high):
+    found = [measure(*person(n, 2500, days=240, falls=falls))["now"] for n in range(4)]
 
-    assert wrong == pytest.approx(right, abs=0.05)
+    assert low < fmean(one.direction_kg for one in found) < high
+    assert all(one.four_weeks_kg >= abs(one.direction_kg) for one in found)
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        pytest.param(lambda n, kg: 9.1 if n == 120 else kg, id="a typo"),
+        pytest.param(lambda n, kg: 9.1 if n in (120, 121) else kg, id="two in a row"),
+        pytest.param(
+            lambda n, kg: kg * 2.2 if 120 <= n < 127 else kg, id="a week in lb"
+        ),
+        pytest.param(lambda n, kg: kg + 8 if n >= 170 else kg, id="a new scale"),
+    ],
+)
+def test_wrong_weigh_ins_hardly_change_the_scores(wrong):
+    weights, calories = person(1, 2500, days=300)
+    changed = {on: wrong(n, kg) for n, (on, kg) in enumerate(weights.items())}
+
+    assert measure(changed, calories)["now"] == pytest.approx(
+        measure(weights, calories)["now"], abs=0.4
+    )
 
 
 def test_feedback_needs_enough_to_go_on(run, tmp_path):
@@ -97,6 +131,17 @@ def test_feedback_asks_before_overwriting_a_file(shared, run, tmp_path):
 
 def test_feedback_that_cannot_be_written_is_explained(shared, tmp_path, run):
     shared("person", *person(1, 2500, days=200))
-    result = run("--data-dir", tmp_path / "person", "feedback", tmp_path / "no" / "f")
+    result = run(
+        "--data-dir", tmp_path / "person", "feedback", tmp_path / "no" / "f.toml"
+    )
 
     assert isinstance(result.exception, SystemExit), result.exception
+
+
+def test_feedback_cannot_overwrite_the_database(shared, tmp_path, run):
+    shared("person", *person(1, 2500, days=200))
+    database = tmp_path / "person" / "trendline.db"
+    before = database.read_bytes()
+    run("--data-dir", tmp_path / "person", "feedback", database, answers="y\n")
+
+    assert database.read_bytes() == before
