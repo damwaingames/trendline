@@ -1,4 +1,5 @@
 import random
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -7,8 +8,9 @@ from openpyxl import Workbook
 from trendline.entries import BodyFat, Food, Measurements, WeighIn
 from trendline.estimate import Estimate
 from trendline.profile import Profile
+from trendline.records import Records
 from trendline.targets import Week, rate_used, split
-from trendline.week import this_week
+from trendline.week import calories_on, this_week
 
 
 def days_ago(days):
@@ -72,8 +74,9 @@ def person(
     food_from: int = 0,
     falls: float = 0,
     under: float = 500,
+    days: int = 120,
 ) -> tuple[dict[date, float], dict[date, float]]:
-    """120 days of someone eating `under` kcal below a TDEE we know.
+    """Someone eating `under` kcal below a TDEE we know.
 
     `tdee` is what it is on the last day, after falling by `falls` a day.
     `swing` is kg of water that arrives over the last week. `rest` is a two-week
@@ -82,9 +85,9 @@ def person(
     chance = random.Random(seed)
     kg = 90.0
     weights, calories = {}, {}
-    for number in range(120):
+    for number in range(days):
         on = date(2026, 1, 1) + timedelta(days=number)
-        burned = tdee + falls * (119 - number)
+        burned = tdee + falls * (days - 1 - number)
         resting = rest and 90 <= number < 104
         kcal = chance.gauss(burned if resting else burned - under, 250)
         water = swing * max(0, number - 112) / 7 + 1.5 * resting
@@ -98,7 +101,68 @@ def person(
     return weights, calories
 
 
+def dieter(
+    seed: int, eats: float, water: float, before: int = 56
+) -> tuple[dict[date, float], dict[date, float]]:
+    """Someone whose TDEE is always 2500, through a 12-week diet.
+
+    They eat at TDEE for `before` days first, and for 8 weeks after. `water` is the kg that
+    drains away as it starts and comes back once it ends.
+    """
+    chance = random.Random(seed)
+    kg, lost = 90.0, 0.0
+    weights, calories = {}, {}
+    for number in range(before + 140):
+        on = date(2026, 1, 1) + timedelta(days=number)
+        dieting = before <= number < before + 84
+        lost += (water * dieting - lost) / 5
+        weights[on] = kg - lost + chance.gauss(0, 0.6)
+        calories[on] = chance.gauss(*((eats, 40) if dieting else (2500, 250)))
+        kg += (calories[on] - 2500) / 7700
+    return weights, calories
+
+
 JAN = date(2026, 1, 1)
+
+
+def follow_targets(seed, rate, climbs, weeks):
+    """Cut by eating what the app says, while TDEE climbs from 2800 by `climbs` a day.
+
+    Returns the kcal below TDEE they ate each day, and what their rate asked for.
+    """
+    chance = random.Random(seed)
+    # The formula's guess for them is 2800 too.
+    profile = Profile(
+        phase="cutting",
+        rate=rate,
+        calorie_floor=1500,
+        height_cm=175,
+        age=40,
+        activity=1.392,
+        formula="midway",
+    )
+    records = Records(profile, [], [], [], [], {}, {}, [])
+    kg, lost = 120.0, 0.0
+    under, asked = [], []
+    for number in range(weeks * 7):
+        on = JAN + timedelta(days=number)
+        burned = 2800 + climbs * number
+        records = replace(
+            records,
+            weigh_ins=[
+                *records.weigh_ins,
+                WeighIn(date=on, weight_kg=kg - lost + chance.gauss(0, 0.6)),
+            ],
+        )
+        if number % 7 == 0 and (week := this_week(records, on).offer):
+            records.given[week.start] = week
+        kcal = (calories_on(on, records) or 0) + chance.gauss(0, 100)
+        records = replace(records, food=[*records.food, Food(date=on, kcal=kcal)])
+        under.append(burned - kcal)
+        asked.append(rate / 100 * kg * 7700 / 7)
+        lost += (1.5 - lost) / 5
+        kg -= under[-1] / 7700
+    return under, asked
 
 
 def steady_loss():
@@ -135,12 +199,12 @@ def save_week(store, start, kcal, phase):
     store.save_target(week_of_targets(start, kcal, phase, store.profile()))
 
 
-def log_loss(store, *, end, weighed=0):
-    """Someone losing 0.07 kg a day on 2000 kcal, with 35 days up to a date."""
+def log_loss(store, *, end, weighed=0, lost=0.07):
+    """Someone losing `lost` kg a day on 2000 kcal, with 35 days up to a date."""
     for n in range(36):
         day = end - timedelta(days=n)
         if n >= weighed:
-            store.save(WeighIn(date=day, weight_kg=80 + 0.07 * n))
+            store.save(WeighIn(date=day, weight_kg=80 + lost * n))
         if n:
             store.save(Food(date=day, kcal=2000))
 

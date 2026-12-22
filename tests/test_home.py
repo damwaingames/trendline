@@ -447,7 +447,7 @@ def test_changing_phase_and_rate_gives_only_those_reasons(
 
 def test_losing_much_too_fast_raises_calories_and_says_why(drive, cutting, data_dir):
     with Store(data_dir) as store:
-        log_loss(store, end=days_ago(0))
+        log_loss(store, end=days_ago(0), lost=0.09)
         save_week(store, days_ago(7), 2000, "cutting")
 
     async def steps(pilot):
