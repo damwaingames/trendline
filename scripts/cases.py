@@ -3,43 +3,25 @@
 uv run python scripts/cases.py tests/cases.txt
 """
 
-import datetime as dt
 import math
 import random
-from collections.abc import Callable, Iterable
-from dataclasses import asdict, fields
+from collections.abc import Callable
+from dataclasses import asdict
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 import typer
+from answers import ANSWERS, NAN, TODAY, Inputs, Numbers, trend
 
-from trendline.entries import BodyFat, Food, WeighIn
-from trendline.estimate import Estimate
-from trendline.model import KCAL_PER_KG, Settings, follow, formula_tdee
-from trendline.planning import set_break
-from trendline.profile import Profile
-from trendline.records import Records
-from trendline.store import Store
-from trendline.targets import (
-    Day,
-    Goal,
-    LeanMass,
-    Week,
-    goals,
-    lean_mass,
-    macros,
-    split,
-    weeks_cutting,
-)
-from trendline.week import ThisWeek, eats_more_unlogged, plan_week, this_week
+from trendline.model import KCAL_PER_KG, Settings
 
 ABOUT = """\
 # Made-up inputs, and trendline's answers. Nobody real is in here.
 # scripts/cases.py in trendline writes this, so don't edit it.
 #
 # A case starts with its function and who it's about, and ends with a blank line.
-# Every other line is a name and its numbers, with one space between them. The inputs
-# come first, then "answer", then the outputs. NaN is anything that's missing.
+# Every other line is a name and its numbers, with one space before each number. A name
+# on its own is an empty list. The inputs come first, then "answer", then the outputs.
+# NaN is anything that's missing.
 #
 # answer   1: the outputs follow. 0: there isn't enough to go on. -1: refuse the input.
 # formula  1: higher. 2: midway. 3: lower. 0: not chosen.
@@ -51,35 +33,29 @@ ABOUT = """\
 #
 # Days on their own are counted from 1970-01-01.
 #
-# extra    What each day of the week gets on top of a plain day, from the week's start.
-# replaces The calories each day had, if this week is being given again.
-# without  What the target would be without that limit.
-# used_    The body fat reading that lean mass was worked out from.
+# "extra", "replaces" and "days" have a number for each day of a week. It's the week from
+# "start", but tl_week_due's "extra" and "saved_days" are for the week from
+# "saved_start". tl_split's week has no dates.
+# In tl_follow, the outputs start "offset" days later than the inputs, at the first
+# weigh-in. Any other line with a number for each day starts on "first_day".
+#
+# start      The first day of a week.
+# since      The day its targets were given. It's later than "start" if they were given
+#            again partway through.
+# has_tdee   1 if there's a weigh-in, and either food or a first guess at TDEE.
+# extra      What each day gets on top of a plain day.
+# replaces   What each day had, if this week is being given again. Days before today keep it.
+# without    What the target would be without that limit, but with the others.
+# used_      The body fat reading that lean mass was worked out from.
+# milestone  1 if there's a body fat goal too, even if it can't be worked out yet. The
+#            body fat goal itself always has 0.
 #
 # lean_kg and lean_share go through the low reading then the high one, and for each of
 # them, the low end of lean_loss then the high end.
 #
-# In a case, lines with a number for each day all start on the same one, which is
-# "first_day" if there is one. But tl_follow's outputs start "offset" days later than its
-# inputs, at the first weigh-in.
-#
 # Numbers have up to 12 significant digits. The answers were worked out from the inputs
 # exactly as they're written here. A match is within 1e-9 * max(1, the answer's size).
 """
-
-FORMULAS = (None, "higher", "midway", "lower")
-PHASES = (None, "cutting", "maintenance", "bulking")
-LIMITS = (None, "cap", "results", "too fast", "floor")
-# Counted from 1, as a reading always has one.
-METHODS = ("dexa", "eye", "scale")
-
-EPOCH = dt.date(1970, 1, 1)
-# Any Monday would do.
-START = dt.date(2026, 1, 5)
-TODAY = (START - EPOCH).days
-NAN = math.nan
-
-type Numbers = dict[str, list[float]]
 
 
 def shown(value: float) -> str:
@@ -92,293 +68,10 @@ def shown(value: float) -> str:
     return f"{value + 0.0:.12g}"
 
 
-def known(value: float) -> float | None:
-    return None if math.isnan(value) else value
-
-
-def by_date(values: list[float], first: dt.date = START) -> dict[dt.date, float]:
-    """A number for each day from the first on, without the missing ones."""
-    return {
-        first + dt.timedelta(days=n): value
-        for n, value in enumerate(values)
-        if not math.isnan(value)
-    }
-
-
-def formula(given: Numbers) -> Numbers | None:
-    height, age, activity = (
-        known(given[name][0]) for name in ("height_cm", "age", "activity")
-    )
-    profile = Profile(
-        height_cm=height,
-        age=age,
-        activity=activity,
-        formula=FORMULAS[int(given["formula"][0])],
-    )
-    weighed = WeighIn(date=START, weight_kg=given["weight_kg"][0])
-    assert weighed.weight_kg is not None
-    tdee = formula_tdee(profile, weighed.weight_kg)
-    return None if tdee is None else {"tdee": [tdee]}
-
-
-def trend(given: Numbers) -> Numbers:
-    weights = by_date(given["weight_kg"])
-    for day, kg in weights.items():
-        WeighIn(date=day, weight_kg=kg)
-    calories = by_date(given["kcal"])
-    for day, kcal in calories.items():
-        Food(date=day, kcal=kcal)
-    settings = Settings(**{one.name: given[one.name][0] for one in fields(Settings)})
-    found = list(follow(weights, calories, known(given["guess"][0]), settings))
-    days = [day for day, _ in found]
-    misses = [miss for _, miss in found]
-    return {
-        "offset": [(min(weights) - START).days],
-        "trend_kg": [day.weight_kg for day in days],
-        "tdee": [day.tdee for day in days],
-        "tdee_sd": [day.tdee_sd for day in days],
-        "set_aside": [day.set_aside for day in days],
-        "food_water_kg": [day.food_water_kg for day in days],
-        "unlogged_kcal": [day.unlogged_kcal for day in days],
-        "miss_kg": [miss.kg if miss else NAN for miss in misses],
-        "miss_variance": [miss.variance if miss else NAN for miss in misses],
-    }
-
-
-def on(number: float) -> dt.date:
-    return EPOCH + dt.timedelta(days=int(number))
-
-
-def with_settings(given: Numbers) -> Profile:
-    """A phase and its settings, with a day type for each day's extra calories."""
-    return Profile(
-        phase=PHASES[int(given["phase"][0])],
-        rate=known(given["rate"][0]),
-        calorie_floor=known(given["calorie_floor"][0]),
-        day_types={str(n): extra for n, extra in enumerate(given["extra"])},
-    )
-
-
-def types_from(start: dt.date) -> dict[dt.date, str]:
-    return {start + dt.timedelta(days=n): str(n) for n in range(7)}
-
-
-def given_week(
-    start: float,
-    kcal: float,
-    phase: float,
-    since: float | None = None,
-    days: Iterable[float] = (),
-    rate: float | None = None,
-    floor: float | None = None,
-) -> Week:
-    first = on(start)
-    return Week(
-        first,
-        first if since is None else on(since),
-        int(kcal),
-        None,
-        int(kcal),
-        [Day(first + dt.timedelta(n), "", 0, int(day)) for n, day in enumerate(days)],
-        PHASES[int(phase)],
-        rate,
-        floor,
-        Estimate(first, 90, 2500, 100),
-    )
-
-
-def planned(given: Numbers) -> Numbers | None:
-    first, start, today = (
-        on(given[name][0]) for name in ("first_day", "start", "today")
-    )
-    history = [
-        Estimate(first + dt.timedelta(n), kg, given["tdee"][0], 100, False, water)
-        for n, (kg, water) in enumerate(
-            zip(given["trend_kg"], given["food_water_kg"], strict=True)
-        )
-    ]
-    food = [
-        Food(date=day, kcal=kcal) for day, kcal in by_date(given["kcal"], first).items()
-    ]
-    weeks = {
-        on(week): given_week(week, kcal, phase, days=given["replaces"])
-        for week, kcal, phase in zip(
-            given["given_start"], given["given_kcal"], given["given_phase"], strict=True
-        )
-    }
-    records = Records(
-        with_settings(given), [], [], food, [], weeks, types_from(start), []
-    )
-    week = plan_week(records, history, today, start)
-    return {
-        "target": [week.kcal],
-        "limit": [LIMITS.index(week.limit)],
-        "without": [week.without],
-        "days": [day.kcal for day in week.days],
-    }
-
-
-def shared_out(given: Numbers) -> Numbers | None:
-    profile = Profile(
-        day_types={str(n): extra for n, extra in enumerate(given["extra"])}
-    )
-    days = split(profile, START, int(given["kcal"][0]), types_from(START))
-    return {"days": [day.kcal for day in days]}
-
-
-def grams(given: Numbers) -> Numbers | None:
-    low, high = given["protein"]
-    profile = Profile(protein=(low, high), fat_floor=given["fat_floor"][0])
-    found = macros(profile, given["kcal"][0], given["per_kg"][0])
-    return {
-        "protein_g": list(found.protein),
-        "fat_g": [found.fat],
-        "carbs_g": list(found.carbs),
-    }
-
-
-def lean(given: Numbers) -> Numbers | None:
-    first, low, high = on(given["first_day"][0]), *given["lean_loss"]
-    profile = Profile(
-        lean_loss=(low, high),
-        scale=str(given["scale"][0]),
-        scale_body_fat=bool(given["use_scale"][0]),
-    )
-    history = [
-        Estimate(first + dt.timedelta(n), kg, 2500, 100)
-        for n, kg in enumerate(given["trend_kg"])
-    ]
-    names = ("day", "method", "scale", "low", "high")
-    readings = [
-        BodyFat(
-            date=on(day),
-            method=METHODS[int(method) - 1],
-            device=str(device) if known(device) else "",
-            low=known(low),
-            high=known(high),
-        )
-        for day, method, device, low, high in zip(
-            *(given[f"reading_{name}"] for name in names), strict=True
-        )
-    ]
-    found = lean_mass(profile, history, readings, on(given["today"][0]))
-    if found is None:
-        return None
-    assert found.reading.span
-    return {
-        "lean_kg": [kg for kg, _ in found.options],
-        "lean_share": [share for _, share in found.options],
-        "range_kg": [found.low, found.high],
-        "middle_kg": [found.kg],
-        "used_day": [(found.reading.date - EPOCH).days],
-        "used_method": [METHODS.index(found.reading.method) + 1],
-        "used_range": list(found.reading.span),
-    }
-
-
-def aims(given: Numbers) -> Numbers | None:
-    low, high = given["goal_body_fat"]
-    profile = Profile(
-        height_cm=known(given["height_cm"][0]),
-        goal_weight_kg=known(given["goal_weight_kg"][0]),
-        goal_bmi=known(given["goal_bmi"][0]),
-        goal_body_fat=None if math.isnan(low) else (low, high),
-    )
-    options = list(zip(given["lean_kg"], given["lean_share"], strict=True))
-    reading = BodyFat(date=START, method="eye")
-    lean = None if math.isnan(options[0][0]) else LeanMass(options, reading)
-    # In the order of the outputs.
-    places: list[Goal | None] = [None] * 3
-    for goal in goals(profile, lean, given["weight_kg"][0]):
-        kinds = ("weight" in goal.name, "BMI" in goal.name, "body fat" in goal.name)
-        places[kinds.index(True)] = goal
-    if not any(places):
-        return None
-    return {
-        "low_kg": [goal.low if goal else NAN for goal in places],
-        "high_kg": [goal.high if goal else NAN for goal in places],
-        "milestone": [goal.milestone if goal else 0 for goal in places],
-    }
-
-
-def cutting(given: Numbers) -> Numbers | None:
-    history = [Estimate(on(given["first_weigh_in"][0]), 90, 2500, 100)]
-    with TemporaryDirectory() as folder, Store(Path(folder)) as store:
-        for first, last in zip(given["break_first"], given["break_last"], strict=True):
-            set_break(store, on(first), on(last), None)
-        breaks = store.breaks()
-    weeks = {
-        on(week): given_week(week, 2000, phase)
-        for week, phase in zip(given["given_start"], given["given_phase"], strict=True)
-    }
-    return {"weeks": [weeks_cutting(history, breaks, weeks, on(given["today"][0]))]}
-
-
-def due(given: Numbers) -> Numbers | None:
-    today = on(given["today"][0])
-    before = today - dt.timedelta(days=30)
-    food = [Food(date=before, kcal=2500)] if given["has_tdee"][0] else []
-    weeks, changed = {}, {}
-    for start in given["saved_start"]:
-        weeks[on(start)] = given_week(
-            start,
-            given["saved_kcal"][0],
-            given["saved_phase"][0],
-            since=given["saved_since"][0],
-            days=given["saved_days"],
-            rate=known(given["saved_rate"][0]),
-            floor=known(given["saved_floor"][0]),
-        )
-        changed = types_from(on(start))
-    profile = with_settings(given)
-    weighed = [WeighIn(date=before, weight_kg=90)]
-    records = Records(profile, weighed, [], food, [], weeks, changed, [])
-    offer = this_week(records, today).offer
-    return {
-        "due": [offer is not None],
-        "start": [(offer.start - EPOCH).days if offer else NAN],
-    }
-
-
-def eats_more(given: Numbers) -> Numbers | None:
-    first = on(given["first_day"][0])
-    history = [
-        Estimate(day, 90, 2500, 100, unlogged_kcal=kcal)
-        for day, kcal in by_date(given["unlogged_kcal"], first).items()
-    ]
-    food = [
-        Food(date=day, kcal=kcal) for day, kcal in by_date(given["kcal"], first).items()
-    ]
-    weeks = {
-        on(start): given_week(start, 2000, 1, since)
-        for start, since in zip(given["given_start"], given["given_since"], strict=True)
-    }
-    records = Records(Profile(), [], [], food, [], weeks, {}, [])
-    offer = given_week(given["start"][0], 2000, 1, given["since"][0])
-    found = ThisWeek(
-        offer.since, records, Profile(), history, True, [], [], None, offer=offer
-    )
-    return {"mention": [eats_more_unlogged(found)]}
-
-
-ANSWERS: dict[str, Callable[[Numbers], Numbers | None]] = {
-    "tl_formula_tdee": formula,
-    "tl_follow": trend,
-    "tl_split": shared_out,
-    "tl_macros": grams,
-    "tl_lean_mass": lean,
-    "tl_goals": aims,
-    "tl_weeks_cutting": cutting,
-    "tl_week_due": due,
-    "tl_eats_more_unlogged": eats_more,
-    "tl_plan_week": planned,
-}
-
-
 def case(function: str, who: str, inputs: Numbers, refused: bool) -> str:
     lines = {name: [shown(value) for value in inputs[name]] for name in inputs}
     # Read back, so that the answer is for exactly what's in the file.
-    given = {name: [float(text) for text in lines[name]] for name in lines}
+    given = Inputs({name: [float(text) for text in lines[name]] for name in lines})
     found = None
     try:
         found = ANSWERS[function](given)
@@ -494,10 +187,14 @@ PEOPLE = {
 SETTINGS: Numbers = {name: [value] for name, value in asdict(Settings()).items()}
 
 
-def last_weeks(who: str) -> Numbers:
-    """What a plan needs from the last 40 days of someone's trend, ending today."""
+def last_weeks(who: str, days: int | None = None) -> Numbers:
+    """What a plan needs from the last 40 days of someone's trend, ending today.
+
+    With `days`, today is that many days after they started.
+    """
     logged = PEOPLE[who]
-    found = trend(logged | SETTINGS)
+    logged = logged | {name: logged[name][:days] for name in ("weight_kg", "kcal")}
+    found = trend(Inputs(logged | SETTINGS))
     kept = min(40, len(found["trend_kg"]))
     end = int(found["offset"][0]) + len(found["trend_kg"])
     return {
@@ -568,7 +265,18 @@ def follow_cases() -> list[str]:
         PEOPLE
         | {
             "tries-other-settings": person(20, 56, logs=lambda day: day % 7 < 5)
-            | others
+            | others,
+            "less-sure-about-water-than-without-a-guess": person(22, 28)
+            | {"water_sd": [2]},
+            # These two are 6.75 and 7.03 standard deviations out, on either side of 7.
+            "weighs-in-just-near-enough": person(21, 52, mistypes={50: 91.3}),
+            "weighs-in-just-too-far": person(21, 52, mistypes={50: 91.5}),
+            "mistypes-then-skips-two-days": person(
+                23,
+                42,
+                weighs=lambda day: day not in (31, 32),
+                mistypes={30: 98.4, 33: 98.2},
+            ),
         },
         refused={
             "no-weigh-ins": {"weight_kg": [NAN, NAN]},
@@ -671,6 +379,14 @@ def lean_cases() -> list[str]:
                 "reading_low": [30, 27],
                 "reading_high": [30, 29],
             },
+            "eye-and-dexa-on-one-day": {
+                "reading_day": [TODAY - 1] * 2,
+                "reading_method": [2, 1],
+                "reading_scale": [NAN] * 2,
+                "reading_low": [27, 30],
+                "reading_high": [29, 30],
+            },
+            "dexa-after-today": {"reading_day": [TODAY + 2]},
             "eye-after-dexa": {
                 "reading_day": [TODAY - 2, TODAY - 1],
                 "reading_method": [1, 2],
@@ -694,6 +410,9 @@ def lean_cases() -> list[str]:
             "dexa-before-scale": {
                 name: [*usual[name], *values] for name, values in scales.items()
             },
+            "scale-read-again-after-today": scales
+            | {"reading_day": [TODAY - 7, TODAY - 6, TODAY, TODAY + 2]}
+            | {"reading_scale": [1] * 4},
             "scale-turned-off": scales | {"use_scale": [0]},
             "scale-with-no-readings": scales | {"scale": [3]},
             "no-readings": none,
@@ -794,7 +513,9 @@ def weeks_cutting_cases() -> list[str]:
             "maintenance-only-in-a-break": rest((-35, -22))
             | given((-100, 1), (-35, 2), (-20, 1)),
             "maintenance-until-today": given((-100, 1), (-10, 2)),
-            "maintenance-given-for-later": given((-100, 1), (7, 2)),
+            "maintenance-given-for-later": given((7, 2)),
+            "maintenance-then-a-break": rest((-35, -22))
+            | given((-100, 1), (-70, 2), (-49, 1)),
         },
         refused={
             "break-ends-before-it-starts": rest((-22, -35)),
@@ -841,6 +562,12 @@ def week_due_cases() -> list[str]:
             "new-phase-midweek": midweek | {"phase": [3]},
             "new-rate-midweek": midweek | {"rate": [0.75]},
             "new-floor-midweek": midweek | {"calorie_floor": [1600]},
+            "new-floor-midweek-in-maintenance": midweek
+            | maintenance
+            | {"calorie_floor": [1600]},
+            "no-floor-in-maintenance": midweek
+            | maintenance
+            | {"calorie_floor": [NAN], "saved_floor": [NAN]},
             "new-rate-ignored-in-maintenance": midweek | maintenance | {"rate": [0.75]},
             "new-hard-day-midweek": midweek | {"extra": [0] * 6 + [700]},
             "hard-day-as-planned": midweek | hard_day | {"extra": [700] + [0] * 6},
@@ -878,7 +605,7 @@ def eats_more_cases() -> list[str]:
     def given(start: int) -> Numbers:
         return {"given_start": [TODAY + start], "given_since": [TODAY + start]}
 
-    usual: Numbers = given(0) | {
+    usual: Numbers = {
         "given_start": [],
         "given_since": [],
         "start": [TODAY],
@@ -888,7 +615,7 @@ def eats_more_cases() -> list[str]:
     logged = PEOPLE[who]
     real: Numbers = {
         "first_day": [TODAY - 70],
-        "unlogged_kcal": trend(logged | SETTINGS)["unlogged_kcal"][-70:],
+        "unlogged_kcal": trend(Inputs(logged | SETTINGS))["unlogged_kcal"][-70:],
         "kcal": logged["kcal"][-70:],
     }
     return several(
@@ -908,7 +635,8 @@ def eats_more_cases() -> list[str]:
             "mentioned-4-weeks-ago": weekends(*[400] * 8) | given(-28),
             "mentioned-5-weeks-ago": weekends(*[400] * 9) | given(-35),
             "not-true-last-week": weekends(200, 400, 400, 400, 400) | given(-7),
-            "given-again-midweek": {
+            "given-again-midweek": weekends(400, 400, 400, 400, 400)
+            | {
                 "start": [TODAY - 3],
                 "given_start": [TODAY - 3],
                 "given_since": [TODAY - 3],
@@ -966,7 +694,8 @@ def plan_cases() -> list[str]:
             "cap": {},
             "skips-weekends": last_weeks("skips-weekends") | before((-7, 2050, 1)),
             "logs-three-days-a-week": last_weeks("logs-three-days-a-week") | first,
-            "stops-logging-everything": last_weeks("stops-logging-everything") | first,
+            "stops-logging-everything": last_weeks("stops-logging-everything", 100)
+            | first,
             "burns-more-and-more": last_weeks("burns-more-and-more")
             | before((-7, 2300, 1)),
             "crash-diets-then-stops": last_weeks("crash-diets-then-stops")
@@ -990,6 +719,10 @@ def plan_cases() -> list[str]:
             "cap-after-13-days": before((-13, 2400, 1)),
             "cap-after-two-weeks": before((-14, 2400, 1)),
             "cap-from-the-latest-week": before((-21, 2600, 1), (-7, 2100, 1)),
+            "cap-with-a-later-week-given": before((-7, 2300, 1), (7, 1900, 1)),
+            "no-cap-from-before-maintenance": before((-14, 2600, 1), (-7, 2500, 2)),
+            "cap-over-the-floor": {"calorie_floor": [2100]},
+            "cap-over-results": lost(2) | {"kcal": [2100] * 28 + [NAN]},
             "no-cap-after-another-phase": before((-7, 2300, 2)),
             "results": first | lost(2),
             "results-just-under-the-rate": first | lost(1.63),
@@ -999,6 +732,14 @@ def plan_cases() -> list[str]:
             "far-too-fast": first | lost(4),
             "far-too-fast-with-a-week-before": lost(4) | before((-7, 2200, 1)),
             "too-fast-but-capped": lost(4) | before((-7, 2100, 1)),
+            "too-fast-after-half-a-calorie": first
+            | lost(2.2)
+            | {"kcal": [2300, 2301] * 14 + [NAN]},
+            "results-the-same-as-the-target": first
+            | lost(2)
+            | {"kcal": [2005] * 28 + [NAN]},
+            "floor-the-same-as-the-target": first | {"calorie_floor": [2005]},
+            "steady-water": first | lost(2) | {"food_water_kg": [-0.8] * 29},
             "results-over-the-floor": first | lost(2) | {"calorie_floor": [2100]},
             "floor-over-results": first | lost(2) | {"calorie_floor": [2400]},
             "lost-only-water": first
@@ -1019,7 +760,12 @@ def plan_cases() -> list[str]:
                 "food_water_kg": [0] * 28,
                 "kcal": [2300] * 28,
             },
-            "last-weighed-a-week-ago": first | lost(2) | {"first_day": [TODAY - 35]},
+            "last-weighed-yesterday": first
+            | lost(2)
+            | {"first_day": [TODAY - 29], "kcal": [1800] + [2300] * 27 + [NAN]},
+            "last-weighed-a-week-ago": first
+            | lost(2)
+            | {"first_day": [TODAY - 35], "kcal": [1800] * 14 + [2300] * 14 + [NAN]},
             "last-weighed-8-days-ago": first | lost(2) | {"first_day": [TODAY - 36]},
             "results-only-count-when-cutting": first | lost(2) | maintenance,
             "floor": first | {"calorie_floor": [2100]},
@@ -1066,7 +812,7 @@ def cases() -> list[str]:
 
 
 def main(path: Path) -> None:
-    path.write_text("\n\n".join([ABOUT.rstrip(), *cases()]) + "\n")
+    path.write_text("".join(f"{part}\n\n" for part in (ABOUT.rstrip(), *cases())))
 
 
 if __name__ == "__main__":

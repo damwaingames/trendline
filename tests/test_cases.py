@@ -15,7 +15,7 @@ SCRIPT = Path(__file__).parents[1] / "scripts" / "cases.py"
 def cases():
     """Each case's numbers by name, by its function and who it's about."""
     cases = {}
-    for block in SAVED.read_text().split("\n\n")[1:]:
+    for block in SAVED.read_text().rstrip().split("\n\n")[1:]:
         (_, function, who), *lines = (line.split(" ") for line in block.splitlines())
         cases[function, who] = {
             name: [float(number) for number in numbers] for name, *numbers in lines
