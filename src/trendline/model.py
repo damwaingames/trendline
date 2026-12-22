@@ -120,7 +120,7 @@ def follow(
         settings.food_water_sd,
     ]
     spread = [[sd**2 * (i == j) for j in range(5)] for i, sd in enumerate(unsure)]
-    smooth_water = food_water
+    smooth_water, smooth_food_water = 0.0, food_water
     # The last weigh-in, if it was set aside.
     held: float | None = None
     while True:
@@ -138,10 +138,13 @@ def follow(
             if not aside:
                 state, spread = _weigh(state, spread, shows, miss)
             held = kg if aside else None
-        weight, _, tdee, _, _ = state
-        smooth_water += WATER_SHARE * (_dot(shows, state) - weight - smooth_water)
+        weight, water, tdee, _, per_1000 = state
+        food_water = per_1000 * shows[4]
+        smooth_water += WATER_SHARE * (water - smooth_water)
+        smooth_food_water += WATER_SHARE * (food_water - smooth_food_water)
         sd = spread[2][2] ** 0.5
-        yield Estimate(day, weight + smooth_water, tdee, sd, aside), miss
+        trend = weight + smooth_water + smooth_food_water
+        yield Estimate(day, trend, tdee, sd, aside, smooth_food_water), miss
         if day == last:
             return
         kcal, kcal_sd = _eaten(calories, day)

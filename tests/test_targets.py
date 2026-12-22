@@ -7,6 +7,7 @@ from factories import (
     JAN,
     accept,
     days_ago,
+    dieter,
     follow_targets,
     log_loss,
     log_readings,
@@ -17,6 +18,7 @@ from factories import (
 )
 
 from trendline.entries import BodyFat, Food, WeighIn
+from trendline.model import estimates
 from trendline.profile import Profile
 from trendline.records import Records
 from trendline.store import Store
@@ -634,6 +636,30 @@ def test_a_cut_that_is_much_too_fast_gets_more_calories(rate, last, expected, re
     assert (week.kcal, week.limit) == (expected, reason)
 
 
+def test_losing_water_in_a_new_cut_is_not_called_losing_too_fast():
+    """They lose fat at the rate they asked for, and 1.5 kg of water, over 5 weeks."""
+    profile = Profile(phase="cutting", rate=0.5, calorie_floor=1500)
+    told = 0
+    for seed in range(40):
+        weights, calories = dieter(seed, eats=2000, water=1.5, before=0)
+        today = JAN + timedelta(days=35)
+        weights = {day: kg for day, kg in weights.items() if day <= today}
+        food = [Food(date=day, kcal=calories[day]) for day in weights if day < today]
+        records = Records(profile, [], [], food, [], {}, {}, [])
+        history = estimates(weights, records.calories, guess=2500)
+        told += plan_week(records, history, today).limit == "too fast"
+    assert told < 16
+
+
+def test_a_low_first_guess_does_not_raise_calories_too_far():
+    """The app starts them too low, then raises them, so the model expects water back."""
+    over = []
+    for seed in range(12):
+        under, asked = follow_targets(seed, rate=0.5, weeks=9, tdee=3300)
+        over.append(fmean(asked[35:]) - fmean(under[35:]))
+    assert fmean(over) < 190
+
+
 def test_a_scale_sets_the_macros_without_a_dexa_or_estimate(run, start, data_dir):
     run("profile", "--phase", "maintenance", "--goal-weight", "70", "--scale", "Gym")
     with Store(data_dir) as store:
@@ -661,6 +687,6 @@ def test_a_first_scale_reading_counts_for_a_week_already_given(run, data_dir):
 def test_following_the_targets_keeps_to_the_rate_as_tdee_climbs():
     ratios = []
     for seed in range(8):
-        under, asked = follow_targets(seed, rate=0.5, climbs=3, weeks=30)
+        under, asked = follow_targets(seed, rate=0.5, weeks=30, climbs=3)
         ratios.append(fmean(under[-28:]) / fmean(asked[-28:]))
     assert 0.92 < fmean(ratios) < 1.08
