@@ -11,7 +11,7 @@ You still log meals in another app, such as MacroFactor. trendline only needs ea
 trendline needs Python 3.15. [uv](https://docs.astral.sh/uv/getting-started/installation/) is the easiest way to install it, because it downloads the right Python if you don't have it:
 
 ```sh
-uv tool install git+https://github.com/damwaingames/trendline
+uv tool install git+https://github.com/damwaingames/trendline-tui
 ```
 
 Before you update, [make a copy of your data](#your-data). Once a new version has opened it, you may not be able to go back to the old one. Then run:
@@ -171,8 +171,8 @@ trendline doesn't send it anywhere, and there's nowhere to send it yet.
 ## Work on the code
 
 ```sh
-git clone https://github.com/damwaingames/trendline
-cd trendline
+git clone https://github.com/damwaingames/trendline-tui
+cd trendline-tui
 uv sync
 uv run prek install
 uv run pytest -n auto
