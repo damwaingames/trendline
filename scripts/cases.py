@@ -47,6 +47,9 @@ ABOUT = """\
 # replaces   What each day had, if this week is being given again. Days before today keep it.
 # without    What the target would be without that limit, but with the others.
 # used_      The body fat reading that lean mass was worked out from.
+# unlogged_kcal  How much more than usual they're assumed to have eaten on a day they
+#            didn't log. It's 0 if they did, or if they logged nothing in the 7 days
+#            before. tl_eats_more_unlogged leaves out days with 0, also from averages.
 # milestone  1 if there's a body fat goal too, even if it can't be worked out yet. The
 #            body fat goal itself always has 0.
 #
@@ -499,6 +502,7 @@ def weeks_cutting_cases() -> list[str]:
         usual,
         {
             "after-a-break": rest((-35, -22)),
+            "three-weeks-after-a-break": rest((-34, -21)),
             "no-breaks": {},
             "nothing-given-yet": given(),
             "break-ended-yesterday": rest((-14, -1)),
@@ -561,6 +565,9 @@ def week_due_cases() -> list[str]:
             },
             "new-phase-midweek": midweek | {"phase": [3]},
             "new-rate-midweek": midweek | {"rate": [0.75]},
+            "a-week-later-but-given-again-since": {"saved_since": [TODAY - 3]},
+            "new-bulking-rate-midweek": midweek
+            | {"phase": [3], "saved_phase": [3], "rate": [0.75]},
             "new-floor-midweek": midweek | {"calorie_floor": [1600]},
             "new-floor-midweek-in-maintenance": midweek
             | maintenance
@@ -644,6 +651,41 @@ def eats_more_cases() -> list[str]:
             },
             "mentioned-4-weeks-ago": weekends(*[400] * 8) | given(-28),
             "mentioned-29-days-ago": weekends(*[400] * 9) | given(-29),
+            "mentioned-29-days-ago-then-given-again": weekends(*[400] * 9)
+            | {"given_start": [TODAY - 29], "given_since": [TODAY - 26]},
+            "mentioned-two-weeks-ago-but-not-last-week": weekends(*[400] * 6)
+            | {
+                "kcal": [
+                    NAN if n % 7 >= 5 or 28 <= n < 35 else 2000 for n in range(42)
+                ],
+                "given_start": [TODAY - 14, TODAY - 7],
+                "given_since": [TODAY - 14, TODAY - 7],
+            },
+            "mentioned-when-last-week-was-given-again": one_day_a_week(2)
+            | {"given_start": [TODAY - 7], "given_since": [TODAY - 4]},
+            "only-true-since-given-again-midweek": {
+                "start": [TODAY - 3],
+                "given_start": [TODAY - 3],
+                "given_since": [TODAY - 3],
+            },
+            "one-big-day-each-weekend": {
+                "unlogged_kcal": [0, 0, 0, 0, 0, 250, 330] * 4
+            },
+            # After a week with no food logged, there's no guess at what they ate.
+            "logged-nothing-for-10-days": {
+                "unlogged_kcal": [0] * 5
+                + [400] * 7
+                + [0] * 7
+                + [400, 400]
+                + [0] * 5
+                + [400, 400],
+                "kcal": [2000] * 5
+                + [NAN] * 10
+                + [2000] * 4
+                + [NAN, NAN]
+                + [2000] * 5
+                + [NAN, NAN],
+            },
             "mentioned-5-weeks-ago": weekends(*[400] * 9) | given(-35),
             "not-true-last-week": weekends(200, 400, 400, 400, 400) | given(-7),
             "given-again-midweek": weekends(400, 400, 400, 400, 400)
@@ -725,6 +767,9 @@ def plan_cases() -> list[str]:
                 "kcal": [2300] * 6 + [NAN],
             },
             "maintenance": maintenance | first,
+            "maintenance-with-a-rate-left-over": first | {"phase": [2]},
+            "maintenance-under-the-floor": first
+            | {"phase": [2], "calorie_floor": [2600]},
             "bulking": first | {"phase": [3], "calorie_floor": [NAN]},
             "bulking-under-the-floor": first | {"phase": [3], "calorie_floor": [3200]},
             "cap-on-a-rise": before((-7, 1700, 1)),
@@ -775,6 +820,9 @@ def plan_cases() -> list[str]:
             "last-weighed-yesterday": first
             | lost(2)
             | {"first_day": [TODAY - 29], "kcal": [1800] + [2300] * 27 + [NAN]},
+            "last-weighed-yesterday-then-ate-a-lot": first
+            | lost(2)
+            | {"first_day": [TODAY - 29], "kcal": [1800] + [2300] * 27 + [5000]},
             "last-weighed-a-week-ago": first
             | lost(2)
             | {"first_day": [TODAY - 35], "kcal": [1800] * 14 + [2300] * 14 + [NAN]},
@@ -790,6 +838,8 @@ def plan_cases() -> list[str]:
                 "start": [TODAY - 3],
                 "replaces": [2151, 2152, 2153, 2154, 2155, 2156, 2157],
             },
+            "given-again-two-weeks-after-another": before((-14, 2400, 1), (-6, 2300, 1))
+            | {"start": [TODAY - 6], "replaces": [2300] * 7},
             "half-down-to-even": maintenance | first | {"tdee": [2500.5]},
             "half-up-to-even": maintenance | first | {"tdee": [2501.5]},
             "floor-half-to-even": first | {"calorie_floor": [2100.5]},

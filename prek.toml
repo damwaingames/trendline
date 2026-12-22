@@ -56,6 +56,6 @@ id = "pytest"
 name = "pytest"
 entry = "uv run pytest -q -n auto"
 language = "system"
-files = { glob = ["**/*.py", "src/trendline/app.tcss", "pyproject.toml", "uv.lock"] }
+files = { glob = ["**/*.py", "tests/cases.txt", "src/trendline/app.tcss", "pyproject.toml", "uv.lock"] }
 pass_filenames = false
 priority = "check"
