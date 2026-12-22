@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 import pytest
@@ -295,6 +295,16 @@ def test_naming_the_same_source_twice_in_a_day_saves_nothing(run, data_dir, tmp_
     result = run("import", path, answers="scale\nMine\n\n")
 
     assert result.exit_code == 1
+    assert everything(data_dir) == []
+
+
+def test_a_year_typed_as_a_whole_date_in_excel_is_refused(run, data_dir, tmp_path):
+    # 2026 in a date cell is day 2026 since the start of 1900.
+    excel = datetime(1905, 7, 18)
+    weights = [[day(1), 90.0, None], [excel, 90.0, None]]
+    path = macrofactor(tmp_path / "a.xlsx", weights, food=[])
+
+    assert run("import", path).exit_code == 1
     assert everything(data_dir) == []
 
 
