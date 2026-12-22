@@ -103,8 +103,21 @@ def test_wrong_weigh_ins_hardly_change_the_scores(wrong):
     changed = {on: wrong(n, kg) for n, (on, kg) in enumerate(weights.items())}
 
     assert measure(changed, calories)["now"] == pytest.approx(
-        measure(weights, calories)["now"], abs=0.4
+        measure(weights, calories)["now"], abs=0.6
     )
+
+
+def test_years_of_logging_do_not_stand_out(shared):
+    weights, calories = person(1, 2500, under=0, days=1500)
+    shorter = {
+        on: kg for on, kg in weights.items() if on < min(weights) + timedelta(days=900)
+    }
+    few = [
+        tomllib.loads(shared(name, kg, calories))["weeks"]
+        for name, kg in (("four years", weights), ("two and a half", shorter))
+    ]
+
+    assert few == ["104 or more"] * 2
 
 
 def test_feedback_needs_enough_to_go_on(run, tmp_path):

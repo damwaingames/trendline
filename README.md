@@ -164,7 +164,7 @@ This writes a short text file with scores for how well trendline predicted your 
 
 You need about four months of weighing in at least twice a week and logging food on at least half of days.
 
-The file doesn't have your weights, calories, TDEE, dates, body fat or measurements in it. It does say roughly how many weeks you've logged, and how many days a week you usually weigh in and log food. From the scores, someone who knows how trendline works could also make a rough guess at whether you eat more on days you don't log.
+The file doesn't have your weights, calories, TDEE, dates, body fat or measurements in it. It does say roughly how many weeks you've logged, and how many days a week you usually weigh in and log food. From the scores, someone who knows how trendline works could also make a rough guess at whether you eat more on days you don't log, and maybe at your weight, if it varies more from day to day than most people's.
 
 trendline doesn't send it anywhere, and there's nowhere to send it yet.
 

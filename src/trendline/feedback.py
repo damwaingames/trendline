@@ -38,11 +38,15 @@ TRIED = {
     "unlogged_sd": (400, 1600),
 }
 
+# The fewest weeks for each. Someone who has logged for years would stand out otherwise.
+WEEKS = {104: "104 or more", 52: "52 to 103", 26: "26 to 51", 0: "25 or fewer"}
+
 INTRO = """\
 # How well trendline predicted your weight, for improving how it works out TDEE.
 # trendline doesn't send this anywhere. It has none of your weights, calories, TDEE,
 # dates, body fat or measurements. From the scores, someone who knows how trendline
-# works could make a rough guess at whether you eat more on days you don't log.
+# works could make a rough guess at whether you eat more on days you don't log, and
+# maybe at your weight, if it varies more from day to day than most people's.
 """
 ABOUT_SCORES = """\
 # With the settings above, then with one of them changed:
@@ -168,11 +172,13 @@ def measure(weights: Days, calories: Days) -> dict[str, Scores]:
     }
 
 
-def usual_week(days: Days, first: dt.date, weeks: int) -> int:
-    """On how many days they log it, leaving out weeks when they didn't at all."""
-    starts = [first + dt.timedelta(weeks=n) for n in range(weeks)]
+def logged_days(days: Days, first: dt.date, last: dt.date) -> list[int]:
+    """How many days they logged it in each week, without the weeks when they didn't."""
+    starts = [
+        first + dt.timedelta(weeks=n) for n in range(((last - first).days + 1) // 7)
+    ]
     counts = [len(between(days, on, on + dt.timedelta(days=7))) for on in starts]
-    return round(median([count for count in counts if count]))
+    return [count for count in counts if count]
 
 
 def feedback(records: Records, version: str) -> str:
@@ -180,16 +186,19 @@ def feedback(records: Records, version: str) -> str:
     weights, calories = records.weights, records.calories
     scores = measure(weights, calories)
     first = max(min(weights), min(calories))
-    weeks = (min(max(weights), max(calories)) - first).days // 7
+    last = min(max(weights), max(calories))
+    weighed, ate = (logged_days(days, first, last) for days in (weights, calories))
+    weeks = next(
+        name for fewest, name in WEEKS.items() if min(len(weighed), len(ate)) >= fewest
+    )
     return "\n".join(
         [
             INTRO,
             f'version = "{version}"',
-            "# To the nearest 4.",
-            f"weeks = {4 * round(weeks / 4)}",
+            f'weeks = "{weeks}"',
             "# In a usual week.",
-            f"weigh_ins = {usual_week(weights, first, weeks)}",
-            f"days_of_food = {usual_week(calories, first, weeks)}",
+            f"weigh_ins = {round(median(weighed))}",
+            f"days_of_food = {round(median(ate))}",
             "",
             "# How trendline's model is set up. These aren't about you.",
             "[settings]",
