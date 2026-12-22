@@ -112,14 +112,26 @@ def follow(
         yield Estimate(day, weight + smooth_water, tdee, sd, aside), miss
         if day == last:
             return
-        kcal, kcal_sd = calories.get(day), 0.0
-        if kcal is None:
-            lately = (day - dt.timedelta(days=ago) for ago in range(1, 29))
-            logged = [calories[then] for then in lately if then in calories]
-            kcal = sum(logged) / len(logged) if logged else None
-            kcal_sd = MISSED_DAY_SD if logged else UNKNOWN_DAY_SD
+        kcal, kcal_sd = _eaten(calories, day)
         state, spread = _next_day(state, spread, kcal, kcal_sd, settings)
         day += dt.timedelta(days=1)
+
+
+def _eaten(calories: dict[dt.date, float], day: dt.date) -> tuple[float | None, float]:
+    """A day's calories and how far off they might be, guessed if they're missing."""
+    if day in calories:
+        return calories[day], 0.0
+    lately = {
+        ago: calories[then]
+        for ago in range(1, 29)
+        if (then := day - dt.timedelta(days=ago)) in calories
+    }
+    if not lately:
+        return None, UNKNOWN_DAY_SD
+    # Missed days in a row tend to be off in the same direction, as on a holiday.
+    # With this, n of them are n times as uncertain as one, up to a limit.
+    sd = MISSED_DAY_SD * (2 * min(lately) - 1) ** 0.5
+    return sum(lately.values()) / len(lately), min(sd, UNKNOWN_DAY_SD)
 
 
 def _miss(

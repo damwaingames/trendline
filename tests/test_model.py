@@ -123,3 +123,31 @@ def test_a_lasting_step_is_followed_within_a_few_days():
     after = estimates(weights, calories)[-1]
     assert after.weight_kg == pytest.approx(before.weight_kg + 6, abs=0.5)
     assert after.tdee == pytest.approx(before.tdee, abs=100)
+
+
+def test_eating_more_while_nothing_is_logged_is_not_blamed_on_tdee():
+    weights, calories = person(1, tdee=2500)
+    before = estimates(weights, calories)[-1]
+    back = max(weights) + timedelta(days=29)
+    # Four weeks of eating 1000 kcal over TDEE.
+    gained = 28 * 1000 / 7700
+    for n in range(7):
+        weights[back + timedelta(days=n)] = before.weight_kg + gained
+        calories[back + timedelta(days=n)] = 2500
+
+    after = estimates(weights, calories)[-1]
+    assert after.weight_kg == pytest.approx(before.weight_kg + gained, abs=0.5)
+    assert after.tdee == pytest.approx(before.tdee, abs=150)
+
+
+def test_a_wild_weigh_in_is_still_set_aside_after_weeks_without_food():
+    caught = 0
+    for seed in range(20):
+        weights, calories = person(seed, tdee=2500)
+        last = max(weights)
+        calories = {
+            day: kcal for day, kcal in calories.items() if (last - day).days > 28
+        }
+        weights[last] += 7
+        caught += estimates(weights, calories)[-1].set_aside
+    assert caught >= 16
