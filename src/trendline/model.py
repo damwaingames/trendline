@@ -51,7 +51,7 @@ class Settings:
     food_water_sd: float = 1.5
     # How much more or less than usual someone might eat on days they don't log, in kcal.
     # It's worked out for each of them, so that it isn't mistaken for a change in TDEE.
-    # `Eaten.unlogged` says how much of it to count.
+    # Only `Eaten.unlogged` of it is counted, so it can be more than they really eat.
     unlogged_sd: float = 800
 
 
@@ -196,6 +196,7 @@ def _eaten(calories: dict[dt.date, float], day: dt.date) -> Eaten | None:
     sd = MISSED_DAY_SD * (2 * min(lately) - 1) ** 0.5
     # The fewer days they log, the less there is to show what's usual for them. Without
     # this, TDEE was far out for made-up people who logged three days a week or fewer.
+    # Squaring it helped them without losing as much for people who skip weekends.
     logged = len(lately) / 28
     return Eaten(sum(lately.values()) / len(lately), sd, logged**2)
 
