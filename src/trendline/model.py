@@ -168,10 +168,11 @@ def follow(
         smooth_food_water += WATER_SHARE * (food_water - smooth_food_water)
         sd = spread[2][2] ** 0.5
         trend = weight + smooth_water + smooth_food_water
-        yield Estimate(day, trend, tdee, sd, aside, smooth_food_water), miss
+        eaten = _eaten(calories, day)
+        more = eaten.unlogged * unlogged if eaten else 0.0
+        yield Estimate(day, trend, tdee, sd, aside, smooth_food_water, more), miss
         if day == last:
             return
-        eaten = _eaten(calories, day)
         state, spread = _next_day(state, spread, eaten, settings)
         if eaten:
             lately += (eaten.kcal - lately) / FOOD_WATER_DAYS

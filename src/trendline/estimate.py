@@ -15,6 +15,8 @@ class Estimate(NamedTuple):
     # How much of the trend is water that comes and goes with how much they eat, counted
     # from what they'd hold if they ate as much as their first guess at TDEE.
     food_water_kg: float = 0.0
+    # How much more than usual they're assumed to have eaten that day, if it isn't logged.
+    unlogged_kcal: float = 0.0
 
     @property
     def tdee_range(self) -> tuple[float, float]:

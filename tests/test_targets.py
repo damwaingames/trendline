@@ -1,5 +1,7 @@
 import re
+from dataclasses import replace
 from datetime import date, timedelta
+from itertools import pairwise
 from statistics import fmean
 
 import pytest
@@ -11,6 +13,7 @@ from factories import (
     follow_targets,
     log_loss,
     log_readings,
+    person,
     reading,
     save_week,
     steady_loss,
@@ -22,8 +25,9 @@ from trendline.model import estimates
 from trendline.profile import Profile
 from trendline.records import Records
 from trendline.store import Store
+from trendline.summary import EATS_MORE_UNLOGGED
 from trendline.targets import lean_mass
-from trendline.week import plan_week
+from trendline.week import eats_more_unlogged, plan_week
 
 
 def shown(result, label):
@@ -693,3 +697,43 @@ def test_following_the_targets_keeps_to_the_rate_as_tdee_climbs():
         under, asked = follow_targets(seed, rate=0.5, weeks=30, climbs=3)
         ratios.append(fmean(under[-28:]) / fmean(asked[-28:]))
     assert 0.92 < fmean(ratios) < 1.08
+
+
+def weeks_mentioned(weights, calories):
+    """The weeks in which eating more on days not logged would come up."""
+    history = estimates(weights, calories)
+    return [
+        n // 7
+        for n in range(63, len(history), 7)
+        if eats_more_unlogged(
+            history, replace(week_of_targets(JAN, 2000, None), now=history[n])
+        )
+    ]
+
+
+def test_eating_much_more_on_days_not_logged_comes_up_once_in_a_while():
+    people = [person(seed, 2500, days=196, weekends=2000) for seed in range(8)]
+    weeks = [weeks_mentioned(*each) for each in people]
+
+    assert sum(map(bool, weeks)) >= 4
+    assert all(later - week > 4 for found in weeks for week, later in pairwise(found))
+
+
+def test_being_ill_and_not_logging_does_not_come_up():
+    for seed in range(8):
+        weights, calories = person(seed, 2500, days=196)
+        # 10 days of eating 1500 kcal more, or moving that much less.
+        for n in range(100, 196):
+            weights[JAN + timedelta(days=n)] += 1500 * min(n - 100, 10) / 7700
+        for n in range(100, 110):
+            del calories[JAN + timedelta(days=n)]
+
+        assert weeks_mentioned(weights, calories) == []
+
+
+def test_targets_mentions_eating_more_on_days_not_logged(run, skips_weekends, data_dir):
+    assert EATS_MORE_UNLOGGED in run("targets").output
+
+    with Store(data_dir) as store:
+        store.save(*(Food(date=on, kcal=3500) for on in skips_weekends))
+    assert EATS_MORE_UNLOGGED not in run("targets").output

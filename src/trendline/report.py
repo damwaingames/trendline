@@ -20,6 +20,7 @@ from trendline.week import (
     OnBreak,
     ThisWeek,
     break_news,
+    eats_more_unlogged,
     weight_basis,
 )
 
@@ -229,6 +230,16 @@ def missing_days(records: Records, today: dt.date) -> Section:
     return ["DAYS MISSING IN LAST 7", found.capitalize()] if found else []
 
 
+def unlogged_days(found: ThisWeek) -> Section:
+    week = found.week
+    if week is None or not eats_more_unlogged(found.history, week):
+        return []
+    return [
+        "DAYS YOU DON'T LOG",
+        "You seem to eat more on them, or move less. Rough figures help if they aren't low.",
+    ]
+
+
 def read_report(found: ThisWeek) -> list[Section]:
     sections = [
         this_weeks_targets(found),
@@ -236,6 +247,7 @@ def read_report(found: ThisWeek) -> list[Section]:
         rate(found),
         rests(found),
         missing_days(found.records, found.day),
+        unlogged_days(found),
     ]
     return [section for section in sections if section]
 

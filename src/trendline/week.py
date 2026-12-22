@@ -31,6 +31,9 @@ from trendline.targets import (
     weeks_cutting,
 )
 
+# In kcal a day, on days they don't log.
+MUCH_MORE = 400
+
 
 def read_trend(
     records: Records, until: dt.date = dt.date.max
@@ -114,6 +117,32 @@ def break_news(found: ThisWeek) -> OnBreak | BreakPlanned | BreakDue | None:
     records = found.records
     weeks = weeks_cutting(found.history, records.breaks, records.given, today)
     return BreakDue(weeks, weeks >= BREAK_OVERDUE) if weeks >= BREAK_DUE else None
+
+
+def eats_more_unlogged(history: list[Estimate], week: Week) -> bool:
+    """Whether they seemed to eat much more on days they didn't log, by that week.
+
+    It takes missed days in at least 3 of the last 4 weeks, as one spell of them could
+    be an illness. It isn't true again until 4 weeks have gone by without it.
+    """
+    more = {then.date: then.unlogged_kcal for then in history if then.unlogged_kcal}
+
+    def much_more(end: dt.date) -> bool:
+        weeks = [
+            [
+                more[on]
+                for n in range(1, 8)
+                if (on := end - dt.timedelta(ago + n)) in more
+            ]
+            for ago in (0, 7, 14, 21)
+        ]
+        found = [kcal for week in weeks for kcal in week]
+        return sum(map(bool, weeks)) >= 3 and fmean(found) >= MUCH_MORE
+
+    day = week.now.date
+    return much_more(day) and not any(
+        much_more(day - dt.timedelta(ago)) for ago in (7, 14, 21, 28)
+    )
 
 
 def plan_week(
