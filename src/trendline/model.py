@@ -49,6 +49,9 @@ class Settings:
     # eating less. People differ a lot, so it's worked out for each of them.
     food_water: float = 1.5
     food_water_sd: float = 1.5
+    # How much more or less than usual someone might eat on days they don't log, in kcal.
+    # It's worked out for each of them, so that it isn't mistaken for a change in TDEE.
+    unlogged_sd: float = 400
 
 
 class Miss(NamedTuple):
@@ -86,10 +89,10 @@ def follow(
     guess: float | None,
     settings: Settings,
 ) -> Iterator[tuple[Estimate, Miss | None]]:
-    """A Kalman filter over five things.
+    """A Kalman filter over six things.
 
-    They're true weight, temporary water, TDEE, how fast TDEE is climbing, and how much
-    water comes with 1,000 kcal a day.
+    They're true weight, temporary water, TDEE, how fast TDEE is climbing, how much
+    water comes with 1,000 kcal a day, and how much more they eat on unlogged days.
 
     With each estimate comes how far out the model was about that day's weigh-in.
     One far from what it expected is set aside, unless the next one is closer to it
@@ -111,22 +114,25 @@ def follow(
             lately += (calories[then] - lately) / FOOD_WATER_DAYS
 
     food_water = settings.food_water * (lately - guess) / 1000
-    state = [weights[day] - food_water, 0.0, guess, 0.0, settings.food_water]
+    state = [weights[day] - food_water, 0.0, guess, 0.0, settings.food_water, 0.0]
     unsure = [
         100.0,
         first_water_sd,
         guess_sd,
         settings.first_climb_sd,
         settings.food_water_sd,
+        settings.unlogged_sd,
     ]
-    spread = [[sd**2 * (i == j) for j in range(5)] for i, sd in enumerate(unsure)]
+    spread = [[sd**2 * (i == j) for j in range(6)] for i, sd in enumerate(unsure)]
     smooth_water, smooth_food_water = 0.0, food_water
+    # How much of `lately` is from days without food logged, from 0 to 1.
+    missed = 0.0
     # The last weigh-in, if it was set aside.
     held: float | None = None
     while True:
         miss, aside = None, False
-        # What each part adds to the scale.
-        shows = [1.0, 1.0, 0.0, 0.0, (lately - guess) / 1000]
+        # What each part adds to the scale. Unlogged food brings water too.
+        shows = [1.0, 1.0, 0.0, 0.0, (lately - guess) / 1000, state[4] * missed / 1000]
         if day in weights:
             kg = weights[day]
             miss = _miss(state, spread, shows, kg, settings)
@@ -138,8 +144,8 @@ def follow(
             if not aside:
                 state, spread = _weigh(state, spread, shows, miss)
             held = kg if aside else None
-        weight, water, tdee, _, per_1000 = state
-        food_water = per_1000 * shows[4]
+        weight, water, tdee, _, per_1000, unlogged = state
+        food_water = per_1000 * shows[4] + unlogged * shows[5]
         smooth_water += WATER_SHARE * (water - smooth_water)
         smooth_food_water += WATER_SHARE * (food_water - smooth_food_water)
         sd = spread[2][2] ** 0.5
@@ -151,6 +157,7 @@ def follow(
         state, spread = _next_day(state, spread, kcal, kcal_sd, settings)
         if kcal is not None:
             lately += (kcal - lately) / FOOD_WATER_DAYS
+            missed += (bool(kcal_sd) - missed) / FOOD_WATER_DAYS
         day += dt.timedelta(days=1)
 
 
@@ -209,13 +216,16 @@ def _next_day(
     settings: Settings,
 ) -> tuple[list[float], list[list[float]]]:
     def carry(values: Iterable[float]) -> list[float]:
-        weight, water, tdee, climb, per_1000 = values
+        weight, water, tdee, climb, per_1000, unlogged = values
         water *= settings.water_fade
-        if kcal is None:
-            # A change in weight says nothing about TDEE, or whether it's climbing.
-            return [weight, water, tdee, climb, per_1000]
-        weight -= tdee / KCAL_PER_KG
-        return [weight, water, tdee + climb, climb * settings.climb_fade, per_1000]
+        # With no idea what they ate, a change in weight says nothing about TDEE.
+        if kcal is not None:
+            weight -= tdee / KCAL_PER_KG
+            tdee += climb
+            climb *= settings.climb_fade
+            if kcal_sd:
+                weight += unlogged / KCAL_PER_KG
+        return [weight, water, tdee, climb, per_1000, unlogged]
 
     state = carry(state)
     spread = [carry(column) for column in zip(*map(carry, spread), strict=True)]

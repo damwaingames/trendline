@@ -75,27 +75,34 @@ def person(
     falls: float = 0,
     under: float = 500,
     days: int = 120,
+    weekends: float | None = None,
 ) -> tuple[dict[date, float], dict[date, float]]:
     """Someone eating `under` kcal below a TDEE we know.
 
     `tdee` is what it is on the last day, after falling by `falls` a day.
     `swing` is kg of water that arrives over the last week. `rest` is a two-week
     break eating at TDEE, which brings 1.5 kg of water that then drains away.
+    `weekends` is how much more they eat on them after 8 weeks, without logging it.
+    It brings 1.5 kg of water for each 1000 kcal a day.
     """
     chance = random.Random(seed)
     kg = 90.0
-    weights, calories = {}, {}
+    weights, calories, held = {}, {}, 0.0
     for number in range(days):
         on = date(2026, 1, 1) + timedelta(days=number)
         burned = tdee + falls * (days - 1 - number)
         resting = rest and 90 <= number < 104
         kcal = chance.gauss(burned if resting else burned - under, 250)
+        unlogged = weekends is not None and number >= 56 and on.weekday() >= 5
+        if unlogged:
+            kcal += weekends or 0
+        held += (1.5 * (weekends or 0) / 1000 * unlogged - held) / 5
         water = swing * max(0, number - 112) / 7 + 1.5 * resting
         if rest and 104 <= number < 111:
             water = 1.5 * (111 - number) / 7
         if chance.random() >= missed:
-            weights[on] = kg + water + chance.gauss(0, 0.7)
-        if chance.random() >= missed and number >= food_from:
+            weights[on] = kg + water + held + chance.gauss(0, 0.7)
+        if chance.random() >= missed and number >= food_from and not unlogged:
             calories[on] = kcal
         kg += (kcal - burned) / 7700
     return weights, calories

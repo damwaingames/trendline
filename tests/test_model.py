@@ -111,6 +111,15 @@ def test_food_from_long_before_the_first_weigh_in_changes_nothing():
     assert estimates(weights, calories, guess=2500) == expected
 
 
+def test_eating_more_on_days_without_food_logged_is_not_blamed_on_tdee():
+    late = [
+        estimates(*person(seed, tdee=2500, weekends=500, days=180))[-1].tdee
+        for seed in range(20)
+    ]
+    # Without allowing for it, that's about 2350.
+    assert fmean(late) == pytest.approx(2500, abs=135)
+
+
 def test_one_big_meal_barely_moves_the_trend():
     moved = []
     for seed in range(20):
