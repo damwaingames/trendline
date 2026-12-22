@@ -12,6 +12,9 @@ class Estimate(NamedTuple):
     tdee_sd: float
     # That day's weigh-in wasn't used, as it was too far from the trend.
     set_aside: bool = False
+    # How much of the trend is water that comes and goes with how much they eat. It's
+    # below 0 when they're eating less than their first guess at TDEE.
+    food_water_kg: float = 0.0
 
     @property
     def tdee_range(self) -> tuple[float, float]:

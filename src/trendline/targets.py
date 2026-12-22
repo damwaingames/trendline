@@ -15,7 +15,8 @@ lazy from trendline.model import KCAL_PER_KG
 MOST_CHANGE = 150
 
 # The TDEE estimate can lag behind, so what someone ate and lost over the last 4 weeks
-# is better evidence, and can overrule it. Both limits are shares of the target rate.
+# is better evidence, and can overrule it. Water that went because they're eating less
+# isn't counted. Both limits are shares of the target rate.
 
 # From here, the rate counts as met, so calories aren't cut below what was eaten.
 # It's under 1 so that small wobbles in the trend don't flip the calories.
@@ -238,7 +239,9 @@ def recent_results(
     if (today - now.date).days > 7:
         return none
     logged = [kcal for day, kcal in eaten.items() if then.date <= day < now.date]
-    weekly, target = (now.weight_kg - then.weight_kg) / 4, pace(profile, now)
+    water = now.food_water_kg - then.food_water_kg
+    weekly = (now.weight_kg - then.weight_kg - water) / 4
+    target = pace(profile, now)
     if len(logged) < 14 or weekly > ON_TARGET * target:
         return none
     averaged = round(fmean(logged))
