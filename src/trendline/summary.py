@@ -1,6 +1,6 @@
 """What `trendline targets` prints: a week's targets, explained in full."""
 
-from trendline.describe import source, wanted
+from trendline.describe import ends, source, wanted
 from trendline.model import KCAL_PER_KG
 from trendline.profile import KG_PER, Profile, WeightUnit
 from trendline.targets import (
@@ -189,6 +189,11 @@ def goal_weights(
         lines.append("To see your goal BMI as a weight, set your height.")
     if profile.goal_body_fat and not lean:
         lines.append(f"To see your goal body fat as a weight, log {wanted(profile)}.")
+    elif profile.goal_body_fat and not any(goal.kind == "body fat" for goal in aims):
+        lines.append(
+            "Your goal body fat can't be worked out as a weight with a lean share of "
+            f"{ends(*profile.lean_loss)}%."
+        )
     return lines
 
 

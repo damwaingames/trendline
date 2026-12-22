@@ -52,6 +52,11 @@ ABOUT = """\
 #            before. tl_eats_more_unlogged leaves out days with 0, also from averages.
 # milestone  1 if there's a body fat goal too, even if it can't be worked out yet. The
 #            body fat goal itself always has 0.
+#            Each end of the body fat goal is (lean_kg - lean_share * weight_kg) /
+#            (1 - goal_body_fat / 100 - lean_share). If the second part is below 0 for
+#            every end, both parts change sign first. The goal is left out unless, for
+#            every end, the first part is above 1e-9 and under 700 times the second.
+#            If no goal is left, the answer is 0.
 #
 # lean_kg and lean_share go through the low reading then the high one, and for each of
 # them, the low end of lean_loss then the high end.
@@ -455,6 +460,45 @@ def goals_cases() -> list[str]:
                 "lean_share": [0.15, 0.25, 0.15, 0.25],
             },
             "already-leaner-than-the-goal": {"goal_body_fat": [30, 35]},
+            "body-fat-goal-never-reached": {
+                "goal_body_fat": [75, 75],
+                "lean_share": [0.25] * 4,
+            },
+            "body-fat-goal-past-that": {
+                "goal_body_fat": [76, 76],
+                "lean_share": [0.25] * 4,
+            },
+            "body-fat-goal-reached-at-one-end": {
+                "goal_body_fat": [70, 80],
+                "lean_share": [0.15, 0.25, 0.15, 0.25],
+            },
+            "body-fat-goal-just-under-700": {"goal_body_fat": [72.8, 72.8]},
+            "body-fat-goal-just-over-700": {"goal_body_fat": [72.9, 72.9]},
+            "too-little-lean-mass-for-the-share": {"lean_kg": [18] * 4},
+            "body-fat-never-changes": {"lean_kg": [72] * 4, "lean_share": [0.8] * 4}
+            | {"goal_body_fat": [30, 30]},
+            # The first part should be 0, but rounding leaves 7e-15.
+            "body-fat-never-changes-but-for-rounding": {
+                "goal_body_fat": [42, 42],
+                "lean_kg": [52.2] * 4,
+                "lean_share": [0.58] * 4,
+            },
+            "gaining-mostly-lean-weight": {
+                "weight_kg": [60],
+                "lean_kg": [45] * 4,
+                "lean_share": [0.9, 0.95, 0.9, 0.95],
+            },
+            "lean-share-on-both-sides-of-the-goal": {
+                "weight_kg": [60],
+                "lean_kg": [45] * 4,
+                "lean_share": [0.6, 0.95, 0.6, 0.95],
+            },
+            "only-a-body-fat-goal-never-reached": {
+                "goal_weight_kg": [NAN],
+                "goal_bmi": [NAN],
+                "goal_body_fat": [75, 75],
+                "lean_share": [0.25] * 4,
+            },
             "no-body-fat-goal": no_body_fat,
             "no-lean-mass-yet": no_lean,
             "no-height": {"height_cm": [NAN]},
