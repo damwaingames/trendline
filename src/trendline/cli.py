@@ -51,6 +51,7 @@ from trendline.store import NewerData, Store
 from trendline.targets import Week
 lazy from trendline.app import TrendlineApp
 lazy from trendline.checks import questions
+lazy from trendline.feedback import feedback
 lazy from trendline.report import overlaps
 lazy from trendline.summary import (
     MOSTLY_GUESS,
@@ -712,3 +713,28 @@ def export_file(
         entries = [*store.all(kind) for kind in KINDS]
         files.write(path, entries)
         typer.echo(f"Wrote {len(entries)} entries to {path}")
+
+
+@app.command("feedback")
+def feedback_file(
+    ctx: typer.Context, path: Annotated[Path, typer.Argument(dir_okay=False)]
+) -> None:
+    """Write a file on how well trendline predicts your weight. It isn't sent anywhere."""
+    with input_errors(), Store(ctx.obj) as store:
+        if path.suffix.lower() != ".toml":
+            raise FileProblem(f"{path.name} needs to end in .toml")
+        try:
+            text = feedback(store.read(), version("trendline"))
+        except ValueError as error:
+            typer.echo(error, err=True)
+            raise typer.Exit(1) from None
+        if path.exists():
+            typer.confirm(f"{path} already exists. Overwrite it?", abort=True)
+        try:
+            path.write_text(text, encoding="utf-8")
+        except OSError as error:
+            raise FileProblem(f"can't write {path}: {error.strerror}") from None
+        typer.echo(
+            f"Wrote {path}. It has scores in it, and none of your weights or calories. "
+            "trendline doesn't send it anywhere."
+        )
