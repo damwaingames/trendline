@@ -112,12 +112,21 @@ def test_food_from_long_before_the_first_weigh_in_changes_nothing():
 
 
 def test_eating_more_on_days_without_food_logged_is_not_blamed_on_tdee():
-    late = [
-        estimates(*person(seed, tdee=2500, weekends=500, days=180))[-1].tdee
-        for seed in range(20)
-    ]
-    # Without allowing for it, that's about 2350.
-    assert fmean(late) == pytest.approx(2500, abs=135)
+    people = [person(seed, tdee=2500, weekends=1000, days=240) for seed in range(20)]
+    late = [estimates(*days)[-1].tdee for days in people]
+    # Without allowing for it, that's about 2200.
+    assert fmean(late) == pytest.approx(2500, abs=240)
+
+
+def test_logging_food_three_days_a_week_still_gives_a_fair_tdee():
+    misses = []
+    for seed in range(20):
+        weights, calories = person(seed, tdee=2500, days=240)
+        for day in list(calories):
+            if day.weekday() not in (0, 2, 4):
+                del calories[day]
+        misses.append(abs(estimates(weights, calories)[-1].tdee - 2500))
+    assert fmean(misses) < 80
 
 
 def test_one_big_meal_barely_moves_the_trend():

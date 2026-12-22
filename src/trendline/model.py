@@ -51,7 +51,8 @@ class Settings:
     food_water_sd: float = 1.5
     # How much more or less than usual someone might eat on days they don't log, in kcal.
     # It's worked out for each of them, so that it isn't mistaken for a change in TDEE.
-    unlogged_sd: float = 400
+    # `Eaten.unlogged` says how much of it to count.
+    unlogged_sd: float = 800
 
 
 class Miss(NamedTuple):
@@ -62,6 +63,16 @@ class Miss(NamedTuple):
     def sds(self) -> float:
         """How many standard deviations out it was."""
         return abs(self.kg) / self.variance**0.5
+
+
+class Eaten(NamedTuple):
+    """A day's calories."""
+
+    kcal: float
+    # How far off they might be.
+    sd: float = 0.0
+    # How much to add of what they tend to eat on unlogged days, from 0 to 1.
+    unlogged: float = 0.0
 
 
 def formula_tdee(profile: Profile, weight_kg: float) -> float | None:
@@ -125,14 +136,21 @@ def follow(
     ]
     spread = [[sd**2 * (i == j) for j in range(6)] for i, sd in enumerate(unsure)]
     smooth_water, smooth_food_water = 0.0, food_water
-    # How much of `lately` is from days without food logged, from 0 to 1.
-    missed = 0.0
+    # The same as `lately`, but of `Eaten.unlogged`.
+    lately_unlogged = 0.0
     # The last weigh-in, if it was set aside.
     held: float | None = None
     while True:
         miss, aside = None, False
         # What each part adds to the scale. Unlogged food brings water too.
-        shows = [1.0, 1.0, 0.0, 0.0, (lately - guess) / 1000, state[4] * missed / 1000]
+        shows = [
+            1.0,
+            1.0,
+            0.0,
+            0.0,
+            (lately - guess) / 1000,
+            state[4] * lately_unlogged / 1000,
+        ]
         if day in weights:
             kg = weights[day]
             miss = _miss(state, spread, shows, kg, settings)
@@ -153,18 +171,18 @@ def follow(
         yield Estimate(day, trend, tdee, sd, aside, smooth_food_water), miss
         if day == last:
             return
-        kcal, kcal_sd = _eaten(calories, day)
-        state, spread = _next_day(state, spread, kcal, kcal_sd, settings)
-        if kcal is not None:
-            lately += (kcal - lately) / FOOD_WATER_DAYS
-            missed += (bool(kcal_sd) - missed) / FOOD_WATER_DAYS
+        eaten = _eaten(calories, day)
+        state, spread = _next_day(state, spread, eaten, settings)
+        if eaten:
+            lately += (eaten.kcal - lately) / FOOD_WATER_DAYS
+            lately_unlogged += (eaten.unlogged - lately_unlogged) / FOOD_WATER_DAYS
         day += dt.timedelta(days=1)
 
 
-def _eaten(calories: dict[dt.date, float], day: dt.date) -> tuple[float | None, float]:
-    """A day's calories and how far off they might be, guessed if they're missing."""
+def _eaten(calories: dict[dt.date, float], day: dt.date) -> Eaten | None:
+    """What was logged, or a guess from recent days if there are any."""
     if day in calories:
-        return calories[day], 0.0
+        return Eaten(calories[day])
     lately = {
         ago: calories[then]
         for ago in range(1, 29)
@@ -172,11 +190,14 @@ def _eaten(calories: dict[dt.date, float], day: dt.date) -> tuple[float | None, 
     }
     # After a week without food logged, they may well not be eating as they were.
     if not lately or min(lately) > 7:
-        return None, UNKNOWN_DAY_SD
+        return None
     # Missed days in a row tend to be off in the same direction, as on a holiday.
     # With this, n of them are n times as uncertain as one.
     sd = MISSED_DAY_SD * (2 * min(lately) - 1) ** 0.5
-    return sum(lately.values()) / len(lately), sd
+    # The fewer days they log, the less there is to show what's usual for them. Without
+    # this, TDEE was far out for made-up people who logged three days a week or fewer.
+    logged = len(lately) / 28
+    return Eaten(sum(lately.values()) / len(lately), sd, logged**2)
 
 
 def _dot(ones: list[float], others: list[float]) -> float:
@@ -211,28 +232,26 @@ def _weigh(
 def _next_day(
     state: list[float],
     spread: list[list[float]],
-    kcal: float | None,
-    kcal_sd: float,
+    eaten: Eaten | None,
     settings: Settings,
 ) -> tuple[list[float], list[list[float]]]:
     def carry(values: Iterable[float]) -> list[float]:
         weight, water, tdee, climb, per_1000, unlogged = values
         water *= settings.water_fade
         # With no idea what they ate, a change in weight says nothing about TDEE.
-        if kcal is not None:
-            weight -= tdee / KCAL_PER_KG
+        if eaten:
+            weight += (eaten.unlogged * unlogged - tdee) / KCAL_PER_KG
             tdee += climb
             climb *= settings.climb_fade
-            if kcal_sd:
-                weight += unlogged / KCAL_PER_KG
         return [weight, water, tdee, climb, per_1000, unlogged]
 
     state = carry(state)
     spread = [carry(column) for column in zip(*map(carry, spread), strict=True)]
+    kcal_sd = eaten.sd if eaten else UNKNOWN_DAY_SD
     spread[0][0] += 0.02**2 + (kcal_sd / KCAL_PER_KG) ** 2
     spread[1][1] += settings.water_sd**2 * (1 - settings.water_fade**2)
     spread[2][2] += settings.drift_sd**2
-    if kcal is not None:
-        state[0] += kcal / KCAL_PER_KG
+    if eaten:
+        state[0] += eaten.kcal / KCAL_PER_KG
         spread[3][3] += settings.climb_sd**2
     return state, spread
