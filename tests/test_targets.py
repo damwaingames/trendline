@@ -652,7 +652,7 @@ def test_losing_water_in_a_new_cut_is_not_called_losing_too_fast():
 
 
 def test_a_low_first_guess_does_not_raise_calories_too_far():
-    """The app starts them too low, then raises their calories, which brings back water."""
+    """The app starts them too low, then raises them, so the model expects water back."""
     over = []
     for seed in range(12):
         under, asked = follow_targets(seed, rate=0.5, weeks=9, tdee=3300)
