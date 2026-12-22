@@ -361,13 +361,16 @@ def test_breaks_can_be_changed_and_removed(run):
     run("breaks", "add", "2026-01-01", "--until", "2026-01-10")
     overlapping = run("breaks", "add", "2026-01-10")
     backwards = run("breaks", "add", "2026-03-10", "--until", "2026-03-01")
+    mistyped = run("breaks", "add", "0226-03-10")
     shown_once = run("breaks", "list").output
 
     assert overlapping.exit_code != 0
     assert backwards.exit_code != 0
+    assert mistyped.exit_code != 0
     assert "2026-01-10" in shown_once
     assert "2026-01-14" not in shown_once
     assert "2026-03" not in shown_once
+    assert "0226" not in shown_once
 
     assert run("breaks", "remove", "2026-01-01").exit_code == 0
     assert "2026" not in run("breaks", "list").output

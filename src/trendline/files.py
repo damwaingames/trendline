@@ -18,9 +18,9 @@ from trendline.entries import (
     Measurements,
     WeighIn,
     explain,
-    not_in_future,
     number,
     percent_range,
+    possible_date,
     read_date,
 )
 from trendline.profile import CM_PER, KG_PER
@@ -258,7 +258,7 @@ def _filled(cell: object) -> bool:
 
 def _day(cell: object) -> dt.date:
     day = cell.date() if isinstance(cell, dt.datetime) else read_date(str(cell))
-    return not_in_future(day)
+    return possible_date(day)
 
 
 def write(path: Path, entries: Iterable[Entry]) -> None:

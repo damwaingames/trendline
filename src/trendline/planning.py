@@ -2,7 +2,7 @@
 
 import datetime as dt
 
-from trendline.entries import BodyFat
+from trendline.entries import BodyFat, not_too_old
 from trendline.profile import WEEKDAYS, Profile
 from trendline.store import Store
 from trendline.targets import Break
@@ -78,7 +78,7 @@ def set_break(
     store: Store, first: dt.date, last: dt.date | None, old: dt.date | None
 ) -> Break:
     """Save a break, two weeks long without a last day. `old` is the one it replaces."""
-    rest = Break(first, last or first + dt.timedelta(days=13))
+    rest = Break(not_too_old(first), last or first + dt.timedelta(days=13))
     if rest.last < first:
         raise ValueError(f"that ends before it starts, on {first}")
     for other in store.breaks():

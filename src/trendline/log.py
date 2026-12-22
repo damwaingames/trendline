@@ -17,7 +17,7 @@ from trendline.describe import (
     short_date,
 )
 from trendline.dialogs import Ask, Form, FormInput, Pick
-from trendline.entries import Entry, not_in_future, read_date
+from trendline.entries import Entry, possible_date, read_date
 from trendline.estimate import set_aside
 from trendline.logging_dialogs import daily_dialog, measurements_dialog
 from trendline.page import DAY, Page, months_away
@@ -50,7 +50,7 @@ class GoTo(Form[dt.date]):
         yield FormInput(str(self.day), id="date", compact=True)
 
     def save(self) -> dt.date:
-        return not_in_future(read_date(self.typed("date")))
+        return possible_date(read_date(self.typed("date")))
 
 
 class Remove(Pick[Entry]):

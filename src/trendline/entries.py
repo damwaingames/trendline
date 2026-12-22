@@ -48,10 +48,21 @@ def read_date(text: str) -> dt.date:
     raise ValueError(f"Give a date like 2026-01-31, not {text!r}.")
 
 
-def not_in_future(day: dt.date) -> dt.date:
+def not_too_old(day: dt.date) -> dt.date:
+    """Refuse mistyped years, like 0226.
+
+    The trend covers every day since the first weigh-in, so one that old would make it
+    very slow. In Excel, a small number in a date cell is a date in the early 1900s.
+    """
+    if day.year < 1950:
+        raise ValueError(f"{day} is too long ago. Check the year.")
+    return day
+
+
+def possible_date(day: dt.date) -> dt.date:
     if day > dt.date.today():
         raise ValueError(f"{day} is in the future")
-    return day
+    return not_too_old(day)
 
 
 Amount = Annotated[float, Field(ge=0)]
@@ -67,7 +78,7 @@ class Entry(BaseModel):
     keys: ClassVar[tuple[str, ...]] = ("date",)
 
     # A saved one can be from tomorrow, after flying west over the date line, say. So
-    # `not_in_future` is only for dates that are typed or imported.
+    # `possible_date` is only for dates that are typed or imported.
     date: dt.date
 
     @property

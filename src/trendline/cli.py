@@ -25,9 +25,9 @@ from trendline.entries import (
     Measurements,
     WeighIn,
     explain,
-    not_in_future,
     number,
     percent_range,
+    possible_date,
     read_date,
 )
 from trendline.files import FileProblem, Unsourced
@@ -93,7 +93,7 @@ def typed_date(text: str) -> dt.date:
 
 def logged_date(text: str) -> dt.date:
     with input_errors():
-        return not_in_future(read_date(text))
+        return possible_date(read_date(text))
 
 
 Date = Annotated[
