@@ -651,6 +651,15 @@ def test_losing_water_in_a_new_cut_is_not_called_losing_too_fast():
     assert told < 16
 
 
+def test_a_low_first_guess_does_not_raise_calories_too_far():
+    """The app starts them too low, then raises their calories, which brings back water."""
+    over = []
+    for seed in range(12):
+        under, asked = follow_targets(seed, rate=0.5, weeks=9, tdee=3300)
+        over.append(fmean(asked[35:]) - fmean(under[35:]))
+    assert fmean(over) < 190
+
+
 def test_a_scale_sets_the_macros_without_a_dexa_or_estimate(run, start, data_dir):
     run("profile", "--phase", "maintenance", "--goal-weight", "70", "--scale", "Gym")
     with Store(data_dir) as store:
@@ -678,6 +687,6 @@ def test_a_first_scale_reading_counts_for_a_week_already_given(run, data_dir):
 def test_following_the_targets_keeps_to_the_rate_as_tdee_climbs():
     ratios = []
     for seed in range(8):
-        under, asked = follow_targets(seed, rate=0.5, climbs=3, weeks=30)
+        under, asked = follow_targets(seed, rate=0.5, weeks=30, climbs=3)
         ratios.append(fmean(under[-28:]) / fmean(asked[-28:]))
     assert 0.92 < fmean(ratios) < 1.08

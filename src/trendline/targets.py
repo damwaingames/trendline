@@ -239,7 +239,8 @@ def recent_results(
     if (today - now.date).days > 7:
         return none
     logged = [kcal for day, kcal in eaten.items() if then.date <= day < now.date]
-    water = now.food_water_kg - then.food_water_kg
+    # Only water that went. What comes back is too uncertain to count as extra loss.
+    water = min(0, now.food_water_kg - then.food_water_kg)
     weekly = (now.weight_kg - then.weight_kg - water) / 4
     target = pace(profile, now)
     if len(logged) < 14 or weekly > ON_TARGET * target:

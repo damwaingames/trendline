@@ -125,13 +125,13 @@ def dieter(
 JAN = date(2026, 1, 1)
 
 
-def follow_targets(seed, rate, climbs, weeks):
-    """Cut by eating what the app says, while TDEE climbs from 2800 by `climbs` a day.
+def follow_targets(seed, rate, weeks, tdee=2800, climbs=0):
+    """Cut by eating what the app says, while TDEE climbs from `tdee` by `climbs` a day.
 
     Returns the kcal below TDEE they ate each day, and what their rate asked for.
     """
     chance = random.Random(seed)
-    # The formula's guess for them is 2800 too.
+    # The formula's guess for them is 2800.
     profile = Profile(
         phase="cutting",
         rate=rate,
@@ -146,7 +146,7 @@ def follow_targets(seed, rate, climbs, weeks):
     under, asked = [], []
     for number in range(weeks * 7):
         on = JAN + timedelta(days=number)
-        burned = 2800 + climbs * number
+        burned = tdee + climbs * number
         records = replace(
             records,
             weigh_ins=[
