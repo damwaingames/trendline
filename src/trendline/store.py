@@ -51,6 +51,8 @@ MIGRATIONS = [
     ALTER TABLE measurements ADD COLUMN left_ankle_cm REAL;
     ALTER TABLE measurements ADD COLUMN right_ankle_cm REAL;
     """,
+    # Saved weeks have a new number in them, which older versions can't read.
+    "",
 ]
 
 

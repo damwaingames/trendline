@@ -31,6 +31,9 @@ from trendline.targets import (
     weeks_cutting,
 )
 
+# In kcal a day, on days they don't log.
+MUCH_MORE = 300
+
 
 def read_trend(
     records: Records, until: dt.date = dt.date.max
@@ -114,6 +117,35 @@ def break_news(found: ThisWeek) -> OnBreak | BreakPlanned | BreakDue | None:
     records = found.records
     weeks = weeks_cutting(found.history, records.breaks, records.given, today)
     return BreakDue(weeks, weeks >= BREAK_OVERDUE) if weeks >= BREAK_DUE else None
+
+
+def eats_more_unlogged(found: ThisWeek) -> bool:
+    """Whether to mention that they seem to eat much more on days they don't log.
+
+    It has to look that way in each of the 4 weeks before the targets were given, as
+    fewer could be an illness or a holiday. They also have to have logged some food in
+    the last one, in case they're ill now.
+    It isn't mentioned if it was already true for targets given in those 4 weeks.
+    """
+    more = {day.date: day.unlogged_kcal for day in found.history if day.unlogged_kcal}
+
+    def before(day: dt.date, weeks: int) -> list[dt.date]:
+        """The 7 days that ended that many weeks before a day."""
+        return [day - dt.timedelta(weeks * 7 + n) for n in range(1, 8)]
+
+    def much_more(day: dt.date) -> bool:
+        weeks = [[more[on] for on in before(day, n) if on in more] for n in range(4)]
+        return any(on in found.records.calories for on in before(day, 0)) and all(
+            week and fmean(week) >= MUCH_MORE for week in weeks
+        )
+
+    week = found.week
+    if week is None or not much_more(week.since):
+        return False
+    return not any(
+        0 < (week.start - start).days <= 28 and much_more(given.since)
+        for start, given in found.records.given.items()
+    )
 
 
 def plan_week(

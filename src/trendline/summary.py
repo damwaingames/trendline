@@ -18,10 +18,15 @@ from trendline.week import (
     OnBreak,
     ThisWeek,
     break_news,
+    eats_more_unlogged,
     weight_basis,
 )
 
 MOSTLY_GUESS = "This is still mostly a guess. Logging your food on more days will help."
+EATS_MORE_UNLOGGED = (
+    "On days you don't log, you seem to eat more or move less. Logging them would make "
+    "your TDEE more accurate. Rough figures are fine if they aren't usually too low."
+)
 NEEDS_WEIGHT = "Log a weight first, with trendline log weight."
 NEEDS_TDEE = (
     "For a TDEE, log some calories. For a starting guess, use trendline "
@@ -193,6 +198,7 @@ def summary(found: ThisWeek, week: Week) -> str:
     per_kg = macro_weight(lean, aims)
     lines = [
         *calories(week, profile.weight_unit),
+        *([EATS_MORE_UNLOGGED] if eats_more_unlogged(found) else []),
         *(daily_macros(profile, week, per_kg) if per_kg else []),
         *macro_basis(found, lean, aims),
         *(each_day(profile, week, per_kg) if week.varies else []),
