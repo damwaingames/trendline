@@ -735,6 +735,9 @@ def test_past_macro_targets_use_the_readings_from_then(drive, run, data_dir, met
 
 def test_home_mentions_eating_more_on_days_not_logged(drive, skips_weekends):
     async def steps(pilot):
+        # Not until they're accepted, or it would stay for as long as they weren't.
+        assert "DAYS YOU DON'T LOG" not in report(pilot)
+        await pilot.press("a")
         assert "DAYS YOU DON'T LOG" in report(pilot)
 
     drive(steps)

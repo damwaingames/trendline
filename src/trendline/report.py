@@ -231,7 +231,7 @@ def missing_days(records: Records, today: dt.date) -> Section:
 
 
 def unlogged_days(found: ThisWeek) -> Section:
-    if not eats_more_unlogged(found):
+    if found.offer or not eats_more_unlogged(found):
         return []
     return [
         "DAYS YOU DON'T LOG",
