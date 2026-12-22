@@ -148,6 +148,6 @@ def test_a_wild_weigh_in_is_still_set_aside_after_weeks_without_food():
         calories = {
             day: kcal for day, kcal in calories.items() if (last - day).days > 28
         }
-        weights[last] += 6.5
+        weights[last] += 7
         caught += estimates(weights, calories)[-1].set_aside
-    assert caught >= 13
+    assert caught >= 16
