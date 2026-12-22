@@ -558,6 +558,11 @@ def week_due_cases() -> list[str]:
                 "saved_start": [TODAY - 6],
                 "saved_since": [TODAY - 6],
             },
+            "new-rate-six-days-later": {
+                "saved_start": [TODAY - 6],
+                "saved_since": [TODAY - 6],
+                "rate": [0.75],
+            },
             "same-day": {"saved_start": [TODAY], "saved_since": [TODAY]},
             "three-weeks-later": {
                 "saved_start": [TODAY - 21],
@@ -663,6 +668,12 @@ def eats_more_cases() -> list[str]:
             },
             "mentioned-when-last-week-was-given-again": one_day_a_week(2)
             | {"given_start": [TODAY - 7], "given_since": [TODAY - 4]},
+            "unlogged-today-but-not-last-week": {
+                "unlogged_kcal": [0, 0, 0, 0, 0, 400, 400] * 3 + [0] * 7 + [400],
+                "kcal": [2000, 2000, 2000, 2000, 2000, NAN, NAN] * 3
+                + [2000] * 7
+                + [NAN],
+            },
             "only-true-since-given-again-midweek": {
                 "start": [TODAY - 3],
                 "given_start": [TODAY - 3],

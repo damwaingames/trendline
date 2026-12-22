@@ -12,31 +12,22 @@ SCRIPT = Path(__file__).parents[1] / "scripts" / "cases.py"
 
 
 def read(path):
-    """The notes at the top, then each case's inputs and outputs, still as text."""
+    """The notes at the top, then each case's numbers by name."""
     notes, *blocks = path.read_text().rstrip().split("\n\n")
     cases = {}
     for block in blocks:
-        title, *lines = block.splitlines()
-        _, function, who = title.split(" ")
-        outputs = next(n for n, line in enumerate(lines) if line[:7] == "answer ") + 1
-        cases[function, who] = lines[:outputs], lines[outputs:]
+        (_, function, who), *lines = (line.split(" ") for line in block.splitlines())
+        cases[function, who] = {
+            name: [float(number) for number in numbers] for name, *numbers in lines
+        }
     return notes, cases
-
-
-def numbers(lines):
-    return {
-        name: [float(value) for value in values]
-        for name, *values in (line.split(" ") for line in lines)
-    }
 
 
 @pytest.fixture(scope="module")
 def cases():
     """Each case's numbers by name, by its function and who it's about."""
     _, cases = read(SAVED)
-    return {
-        case: numbers(inputs + outputs) for case, (inputs, outputs) in cases.items()
-    }
+    return cases
 
 
 def test_saved_cases_are_up_to_date(tmp_path):
@@ -46,13 +37,12 @@ def test_saved_cases_are_up_to_date(tmp_path):
     (notes, cases), (saved_notes, saved) = read(path), read(SAVED)
     assert notes == saved_notes
     assert list(cases) == list(saved)
-    for case, (inputs, outputs) in cases.items():
-        saved_inputs, saved_outputs = saved[case]
-        assert inputs == saved_inputs, case
-        # The tolerance that the notes give: 1e-9 * max(1, the answer's size).
-        assert numbers(outputs) == {
+    for case, numbers in cases.items():
+        # The tolerance that the notes give. Some inputs are tl_follow's answers, so
+        # they can differ in the last digit too.
+        assert numbers == {
             name: pytest.approx(values, rel=1e-9, abs=1e-9, nan_ok=True)
-            for name, values in numbers(saved_outputs).items()
+            for name, values in saved[case].items()
         }, case
 
 

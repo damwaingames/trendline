@@ -946,6 +946,24 @@ answer 1
 due 0
 start NaN
 
+case tl_week_due new-rate-six-days-later
+today 20458
+has_tdee 1
+phase 1
+rate 0.75
+calorie_floor 1500
+extra 0 0 0 0 0 0 0
+saved_start 20452
+saved_since 20452
+saved_kcal 2000
+saved_days 2000 2000 2000 2000 2000 2000 2000
+saved_phase 1
+saved_rate 0.5
+saved_floor 1500
+answer 1
+due 1
+start 20452
+
 case tl_week_due same-day
 today 20458
 has_tdee 1
@@ -3115,6 +3133,17 @@ unlogged_kcal 0 0 400 0 0 0 0 0 0 400 0 0 0 0 0 0 400 0 0 0 0 0 0 400 0 0 0 0
 kcal 2000 2000 NaN 2000 2000 2000 2000 2000 2000 NaN 2000 2000 2000 2000 2000 2000 NaN 2000 2000 2000 2000 2000 2000 NaN 2000 2000 2000 2000
 given_start 20451
 given_since 20454
+start 20458
+since 20458
+answer 1
+mention 0
+
+case tl_eats_more_unlogged unlogged-today-but-not-last-week
+first_day 20430
+unlogged_kcal 0 0 0 0 0 400 400 0 0 0 0 0 400 400 0 0 0 0 0 400 400 0 0 0 0 0 0 0 400
+kcal 2000 2000 2000 2000 2000 NaN NaN 2000 2000 2000 2000 2000 NaN NaN 2000 2000 2000 2000 2000 NaN NaN 2000 2000 2000 2000 2000 2000 2000 NaN
+given_start
+given_since
 start 20458
 since 20458
 answer 1
