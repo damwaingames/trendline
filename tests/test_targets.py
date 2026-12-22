@@ -1,11 +1,13 @@
 import re
 from datetime import date, timedelta
+from statistics import fmean
 
 import pytest
 from factories import (
     JAN,
     accept,
     days_ago,
+    follow_targets,
     log_loss,
     log_readings,
     reading,
@@ -654,3 +656,11 @@ def test_a_first_scale_reading_counts_for_a_week_already_given(run, data_dir):
         log_readings(store, "Gym", 30)
 
     assert shown(run("targets"), "Protein")
+
+
+def test_following_the_targets_keeps_to_the_rate_as_tdee_climbs():
+    ratios = []
+    for seed in range(8):
+        under, asked = follow_targets(seed, rate=0.5, climbs=3, weeks=30)
+        ratios.append(fmean(under[-28:]) / fmean(asked[-28:]))
+    assert 0.92 < fmean(ratios) < 1.08

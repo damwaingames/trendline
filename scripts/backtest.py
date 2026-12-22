@@ -1,6 +1,7 @@
 """Compare the TDEE model with an 84-day regression on someone's own history.
 
-Settings are tuned on the first half, by how well they predict each next weigh-in.
+The settings in GRID are tuned on the first half, by how well they predict each next
+weigh-in. The rest keep their defaults.
 Everything is judged on the second half, by forecasting weight 28 days ahead.
 
     uv run python scripts/backtest.py FOLDER_WITH_TRENDLINE_DB
@@ -22,8 +23,8 @@ AHEAD = dt.timedelta(days=28)
 NEAR = dt.timedelta(days=3)
 WARM_UP = dt.timedelta(days=14)
 GRID = [
-    Settings(*values)
-    for values in product(
+    Settings(water_fade=fade, water_sd=water, noise_sd=noise, drift_sd=drift)
+    for fade, water, noise, drift in product(
         (0.8, 0.85, 0.9, 0.93, 0.96),
         (0.5, 0.7, 1.0, 1.4, 2.0),
         (0.2, 0.35, 0.5, 0.7),

@@ -3,7 +3,7 @@ from datetime import date, timedelta
 from statistics import fmean
 
 import pytest
-from factories import person
+from factories import dieter, person
 
 from trendline.entries import Food, WeighIn
 from trendline.model import estimates
@@ -49,6 +49,82 @@ def test_range_contains_the_true_tdee(case):
         hits += low <= 2500 <= high
         assert high - low < 800
     assert hits >= 17
+
+
+def test_tdee_keeps_up_with_a_climb_through_a_cut():
+    people = [person(seed, tdee=3100, falls=-3, days=200) for seed in range(20)]
+    late = [3100 - estimates(*days)[-1].tdee for days in people]
+
+    assert fmean(late) < 95
+
+
+@pytest.mark.parametrize("water", [0, 3])
+def test_water_on_a_diet_is_learned_and_not_blamed_on_tdee(water):
+    people = [estimates(*dieter(seed, eats=800, water=water)) for seed in range(20)]
+    # From the fifth week of the diet to eight weeks after it.
+    for day in zip(*(history[84:] for history in people), strict=True):
+        assert fmean(then.tdee for then in day) == pytest.approx(2500, abs=150)
+
+
+def test_starting_on_a_cut_without_a_first_guess_does_not_overstate_tdee():
+    # Without one, there's nothing to say that they've just started eating less.
+    people = [
+        estimates(*dieter(seed, eats=1900, water=1.5, before=0)) for seed in range(20)
+    ]
+    assert fmean(history[35].tdee for history in people) < 2600
+
+
+def test_food_logged_before_the_first_weigh_in_shows_the_water_has_already_gone():
+    late = []
+    for seed in range(20):
+        weights, calories = dieter(seed, eats=1900, water=1.5, before=0)
+        for day in sorted(weights)[:28]:
+            del weights[day]
+        late.append(estimates(weights, calories, guess=2500)[21].tdee)
+    assert fmean(late) == pytest.approx(2500, abs=40)
+
+
+def test_the_trend_starts_at_the_first_weigh_in_when_food_was_logged_before_it():
+    day = date(2026, 1, 31)
+    calories = {day - timedelta(days=ago): 1500.0 for ago in range(1, 29)}
+
+    (first,) = estimates({day: 120}, calories, guess=2800)
+
+    assert first.weight_kg == pytest.approx(120)
+
+
+def test_tdee_stays_put_while_nothing_is_logged():
+    weights, calories = person(1, tdee=2500, falls=-3, days=200)
+    for day in sorted(weights)[100:190]:
+        del weights[day], calories[day]
+
+    history = estimates(weights, calories, guess=2500)
+
+    assert history[189].tdee == pytest.approx(history[108].tdee)
+
+
+def test_food_from_long_before_the_first_weigh_in_changes_nothing():
+    weights, calories = person(1, tdee=2500)
+    expected = estimates(weights, calories, guess=2500)
+    calories[min(weights) - timedelta(days=365)] = 2100
+
+    assert estimates(weights, calories, guess=2500) == expected
+
+
+def test_one_big_meal_barely_moves_the_trend():
+    moved = []
+    for seed in range(20):
+        weights, calories = person(seed, tdee=2500)
+        before = estimates(weights, calories)
+        meal = sorted(weights)[60]
+        calories[meal] += 2500
+        for number, day in enumerate(sorted(weights)[61:]):
+            # Water that drains away again over a few days.
+            weights[day] += 2500 / 7700 + 0.75 * 0.8**number
+        after = estimates(weights, calories)
+        moved.append(after[61].weight_kg - before[61].weight_kg)
+    # A third of a kilo of it is lasting.
+    assert fmean(moved) < 0.6
 
 
 def test_trend_weight_keeps_up_when_no_food_is_logged():
