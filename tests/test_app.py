@@ -1,10 +1,11 @@
 from datetime import date
 
 import pytest
-from factories import days_ago
+from factories import days_ago, log_loss
 from textual.widgets import DataTable, Input, Label, OptionList
 from textual.widgets._footer import FooterKey
 
+from trendline.describe import ASIDE
 from trendline.entries import KINDS, BodyFat, Food, Measurements, WeighIn
 from trendline.profile import Profile
 from trendline.store import Store
@@ -486,10 +487,12 @@ def test_the_log_and_its_keys_fit_in_80_columns(drive, data_dir):
             eye = BodyFat(date=day, method="eye", low=27.5, high=32.5)
             scale = scale.model_copy(update={"low": 34.5, "high": 34.5})
             store.save(weight, scale, eye, waist, Food(date=day, kcal=2150, **food))
+        store.save(WeighIn(date=days_ago(0), weight_kg=150.55))
 
     async def steps(pilot):
         await pilot.press("5")
         await pilot.pause()
+        assert rows(pilot)[0][1].endswith(ASIDE)
         assert pilot.app.screen.query_one(DataTable).max_scroll_x == 0
         assert max(key.region.right for key in pilot.app.screen.query(FooterKey)) <= 80
 
@@ -607,3 +610,24 @@ def test_scale_body_fat_is_turned_off_in_settings(drive, settled, data_dir):
     drive(steps)
     with Store(data_dir) as store:
         assert store.profile().scale_body_fat is False
+
+
+def test_a_weigh_in_far_from_the_trend_is_saved_only_once_confirmed(
+    drive, settled, data_dir
+):
+    with Store(data_dir) as store:
+        log_loss(store, end=days_ago(1))
+
+    async def steps(pilot):
+        await pilot.press("l")
+        await fill(pilot, weight="89.2")
+        await pilot.press("ctrl+s", "n")
+        await pilot.pause()
+        assert pilot.app.store.read().weights.get(days_ago(0)) is None
+        await pilot.press("ctrl+s", "y")
+        await pilot.pause()
+
+    drive(steps)
+
+    with Store(data_dir) as store:
+        assert store.read().weights[days_ago(0)] == 89.2

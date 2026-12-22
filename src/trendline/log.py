@@ -9,13 +9,21 @@ from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
 from textual.widgets import DataTable, Label
 
-from trendline.describe import describe, describe_day, describe_fully, short_date
+from trendline.describe import (
+    ASIDE,
+    describe,
+    describe_day,
+    describe_fully,
+    short_date,
+)
 from trendline.dialogs import Ask, Form, FormInput, Pick
-from trendline.entries import KINDS, Entry, not_in_future, read_date
+from trendline.entries import Entry, not_in_future, read_date
+from trendline.estimate import set_aside
 from trendline.logging_dialogs import daily_dialog, measurements_dialog
 from trendline.page import DAY, Page, months_away
 from trendline.profile import Profile
 from trendline.store import Store
+from trendline.week import read_trend
 
 
 def with_missed(days: set[dt.date]) -> list[dt.date]:
@@ -91,28 +99,32 @@ class Log(Page):
     def contents(self) -> ComposeResult:
         yield DataTable(cursor_type="row")
         yield Label("Nothing logged yet. Press L to log a day.", classes="empty")
+        yield Label(f"{ASIDE} set aside, too far from the trend", id="set_aside")
 
     def on_screen_resume(self) -> None:
         self.reload(self.day)
 
     def reload(self, day: dt.date) -> None:
         """Read everything again, and select a date or the row nearest to it."""
+        records = self.store.read()
         self.logged = {}
-        for kind in KINDS:
-            for entry in self.store.all(kind):
+        for entries in records.logged:
+            for entry in entries:
                 self.logged.setdefault(entry.date, []).append(entry)
         found = self.visited | self.logged.keys()
         self.days = with_missed(found | {dt.date.today()}) if found else []
+        aside = set_aside(read_trend(records)[0])
 
-        table, profile = self.query_one(DataTable), self.store.profile()
+        table, profile = self.query_one(DataTable), records.profile
         table.clear(columns=True)
         unit = profile.weight_unit
         table.add_columns("Date", unit, "Food (kcal, grams)", "M", "Body fat %")
         for then in self.days:
-            cells = describe_day(self.logged.get(then, []), profile)
+            cells = describe_day(self.logged.get(then, []), profile, then in aside)
             table.add_row(f"{then:%a} {then}", *map(Text, cells))
         self.select(day)
         self.query_one(".empty").display = not self.logged
+        self.query_one("#set_aside").display = bool(aside)
 
     @property
     def day(self) -> dt.date:

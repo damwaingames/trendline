@@ -7,7 +7,14 @@ from typing import Literal, NamedTuple
 
 from trendline.entries import BodyFat
 from trendline.estimate import Estimate
-from trendline.model import KCAL_PER_KG, estimates, formula_tdee
+from trendline.model import (
+    ASK_SD,
+    KCAL_PER_KG,
+    Settings,
+    estimates,
+    follow,
+    formula_tdee,
+)
 from trendline.profile import Profile
 from trendline.records import Records
 from trendline.targets import (
@@ -45,6 +52,24 @@ def read_trend(
     guess = formula_tdee(records.profile, weights[min(weights)])
     history = estimates(weights, records.calories, guess)
     return history, guess is not None or bool(records.calories)
+
+
+class Far(NamedTuple):
+    """A weigh-in far enough from what the trend expected to ask about."""
+
+    kg: float
+    expected_kg: float
+    set_aside: bool
+
+
+def far_from_trend(records: Records, day: dt.date, kg: float) -> Far | None:
+    weights = {then: was for then, was in records.weights.items() if then < day}
+    weights[day] = kg
+    guess = formula_tdee(records.profile, weights[min(weights)])
+    *_, (now, miss) = follow(weights, records.calories, guess, Settings())
+    if miss and miss.sds > ASK_SD:
+        return Far(kg, kg - miss.kg, now.set_aside)
+    return None
 
 
 def phase_on(records: Records, day: dt.date) -> tuple[Profile, Break | None]:

@@ -115,6 +115,11 @@ DatePanel .extra Label {
     padding: 1;
 }
 
+#set_aside {
+    color: $text-muted;
+    padding: 0 1;
+}
+
 DataTable {
     height: 1fr;
     scrollbar-size-vertical: 1;

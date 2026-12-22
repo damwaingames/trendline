@@ -101,3 +101,25 @@ def test_scale_body_fat_changes_nothing(run):
 
     assert before.exit_code == 0, before.output
     assert run("trend").output == before.output
+
+
+def test_one_wild_weigh_in_barely_moves_the_trend_or_tdee():
+    weights, calories = person(1, tdee=2500)
+    before = estimates(weights, calories)[-1]
+    typo = max(weights) - timedelta(days=10)
+    weights[typo] += 9
+
+    after = estimates(weights, calories)[-1]
+    assert after.weight_kg == pytest.approx(before.weight_kg, abs=0.1)
+    assert after.tdee == pytest.approx(before.tdee, abs=20)
+
+
+def test_a_lasting_step_is_followed_within_a_few_days():
+    weights, calories = person(1, tdee=2500)
+    before = estimates(weights, calories)[-1]
+    for day in sorted(weights)[-4:]:
+        weights[day] += 6
+
+    after = estimates(weights, calories)[-1]
+    assert after.weight_kg == pytest.approx(before.weight_kg + 6, abs=0.5)
+    assert after.tdee == pytest.approx(before.tdee, abs=100)

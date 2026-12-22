@@ -40,7 +40,14 @@ class Records:
         return {day.date: day.kcal for day in self.food if day.kcal is not None}
 
     @property
+    def logged(
+        self,
+    ) -> tuple[list[WeighIn], list[BodyFat], list[Food], list[Measurements]]:
+        return self.weigh_ins, self.body_fat, self.food, self.measurements
+
+    @property
     def first_day(self) -> dt.date | None:
         """The first date with anything logged, if there is one."""
-        logged = (self.weigh_ins, self.body_fat, self.food, self.measurements)
-        return min((entries[0].date for entries in logged if entries), default=None)
+        return min(
+            (entries[0].date for entries in self.logged if entries), default=None
+        )

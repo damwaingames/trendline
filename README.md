@@ -68,6 +68,8 @@ trendline targets
 
 `log food` takes calories first, then any of protein, fat, carbs and fibre in any order. It saves to yesterday unless you add `--date 2026-01-31`. `trendline --help` lists the other commands.
 
+If a weigh-in is far from your trend, trendline asks before it saves it, in case it's a typo. If you save one that's very far out, it's set aside: your trend and TDEE don't use it. The Log screen marks it with ×, and the weight graph with ×, or ↑ or ↓ if it's off the top or bottom. If your next weigh-in agrees with it, trendline accepts the new weight and your trend moves to it.
+
 ## Each week
 
 Your targets last a week. When it's time for new ones, they appear on the Home screen, and you press A to accept them. You also get new ones if you change your phase, rate, calorie floor or day types. On the command line, `trendline targets` shows this week's targets and saves new ones when they're due.
