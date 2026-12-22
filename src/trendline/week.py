@@ -57,6 +57,7 @@ def read_trend(
 class Far(NamedTuple):
     """A weigh-in far enough from what the trend expected to ask about."""
 
+    kg: float
     expected_kg: float
     set_aside: bool
 
@@ -67,7 +68,7 @@ def far_from_trend(records: Records, day: dt.date, kg: float) -> Far | None:
     guess = formula_tdee(records.profile, weights[min(weights)])
     *_, (now, miss) = follow(weights, records.calories, guess, Settings())
     if miss and miss.sds > ASK_SD:
-        return Far(kg - miss.kg, now.set_aside)
+        return Far(kg, kg - miss.kg, now.set_aside)
     return None
 
 

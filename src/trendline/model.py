@@ -97,12 +97,12 @@ def follow(
         miss, aside = None, False
         if day in weights:
             kg = weights[day]
-            surprise = kg - state[0] - state[1]
-            moved = held is not None and abs(kg - held) < abs(surprise)
-            if moved:
-                spread[0][0] += surprise**2
             miss = _miss(state, spread, kg, settings)
-            aside = not moved and miss.sds > SET_ASIDE_SD
+            if held is not None and abs(kg - held) < abs(miss.kg):
+                # The spread now covers the whole jump, so this one is never set aside.
+                spread[0][0] += miss.kg**2
+                miss = _miss(state, spread, kg, settings)
+            aside = miss.sds > SET_ASIDE_SD
             if not aside:
                 state, spread = _weigh(state, spread, miss)
             held = kg if aside else None

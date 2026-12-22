@@ -215,9 +215,6 @@ def log_values(
         if weighed:
             kg = found["weight"] * KG_PER[profile.weight_unit]
             entries.append(WeighIn(date=weighed, weight_kg=kg))
-            far = far_from_trend(store.read(), weighed, kg)
-            if far:
-                typer.confirm(save_far_weight(kg, *far, profile), abort=True)
             if "body_fat" in found:
                 fat = found["body_fat"]
                 entries.append(
@@ -238,6 +235,10 @@ def log_values(
                 f"{found['kcal']:g} kcal. Weight goes first. Is that right?",
                 abort=True,
             )
+        if weighed:
+            far = far_from_trend(store.read(), weighed, kg)
+            if far:
+                typer.confirm(save_far_weight(far, profile), abort=True)
         record(store, profile, entries)
 
 

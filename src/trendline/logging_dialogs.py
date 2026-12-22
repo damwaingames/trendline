@@ -237,7 +237,7 @@ class EntriesDialog(Dialog[None]):
                     case WeighIn(weight_kg=float(kg)):
                         far = far_from_trend(records, entry.date, kg)
                         if far:
-                            return save_far_weight(kg, *far, records.profile)
+                            return save_far_weight(far, records.profile)
         return None
 
     def save(self) -> None:

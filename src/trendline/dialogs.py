@@ -145,29 +145,26 @@ class Dialog[T](Popup[T | None]):
                 yield PopupButton(title, id=action)
             yield PopupButton("Cancel Esc", id="cancel")
 
-    def save_then(self, callback: Callable[[T], object]) -> None:
+    def save_then(
+        self, callback: Callable[[T], object], *, answered: bool = False
+    ) -> None:
         problem = self.query_one("#problem", Label)
-
-        def save(yes: bool | None = True) -> None:
-            if not yes:
-                return
-            try:
-                result = self.save()
-            except ValueError as error:
-                problem.update(explain(error))
-            else:
-                problem.update("")
-                callback(result)
-
         try:
-            question = self.question()
+            question = None if answered else self.question()
+            if question:
+                self.app.push_screen(
+                    Ask(question),
+                    lambda yes: (
+                        self.save_then(callback, answered=True) if yes else None
+                    ),
+                )
+                return
+            result = self.save()
         except ValueError as error:
             problem.update(explain(error))
-            return
-        if question:
-            self.app.push_screen(Ask(question), save)
         else:
-            save()
+            problem.update("")
+            callback(result)
 
     def action_save(self) -> None:
         self.save_then(self.dismiss)

@@ -92,6 +92,18 @@ def test_swapped_weight_and_calories_in_pounds_are_questioned(run, saved):
     assert saved(WeighIn(date=DAY)) is None
 
 
+def test_a_swapped_weight_is_questioned_before_how_far_it_is_from_the_trend(
+    run, data_dir
+):
+    with Store(data_dir) as store:
+        log_loss(store, end=DAY)
+    weighed = DAY + timedelta(days=1)
+    refused = run("log", "all", "400", "80", "--date", weighed, answers="n\n")
+
+    assert refused.exit_code != 0
+    assert "80 kcal" in refused.output
+
+
 @pytest.mark.parametrize(
     "args",
     [
