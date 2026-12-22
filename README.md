@@ -68,7 +68,7 @@ trendline targets
 
 `log food` takes calories first, then any of protein, fat, carbs and fibre in any order. It saves to yesterday unless you add `--date 2026-01-31`. `trendline --help` lists the other commands.
 
-When you start eating less, you lose some water in the first week or two, and it comes back when you eat more again. trendline expects this, and learns how much it is for you, so it isn't mistaken for a change in your TDEE. If you're new, it assumes you were at maintenance before you started logging.
+When you start eating less, you lose some water in the first week or two, and it comes back when you eat more again. trendline expects this, and learns how much it is for you, so it isn't mistaken for a change in your TDEE. If you're new, it assumes you were at maintenance before you started logging. If you were already eating less, your TDEE can read about 100 kcal too low for the first month, unless you also log the food you ate before your first weigh-in.
 
 If a weigh-in is far from your trend, trendline asks before it saves it, in case it's a typo. It also asks before it saves more than 10,000 kcal for one day. If you save a weigh-in that's very far out, it's set aside: your trend and TDEE don't use it. The Log screen marks it with ×, and the weight graph with ×, or ↑ or ↓ if it's off the top or bottom. If your next weigh-in agrees with it, trendline accepts the new weight and your trend moves to it.
 

@@ -58,8 +58,9 @@ def test_tdee_keeps_up_with_a_climb_through_a_cut():
     assert fmean(late) < 95
 
 
-def test_water_lost_and_regained_on_a_diet_is_not_blamed_on_tdee():
-    people = [estimates(*dieter(seed, eats=800, water=3)) for seed in range(20)]
+@pytest.mark.parametrize("water", [0, 3])
+def test_water_on_a_diet_is_learned_and_not_blamed_on_tdee(water):
+    people = [estimates(*dieter(seed, eats=800, water=water)) for seed in range(20)]
     # From the fifth week of the diet to eight weeks after it.
     for day in zip(*(history[84:] for history in people), strict=True):
         assert fmean(then.tdee for then in day) == pytest.approx(2500, abs=150)
@@ -81,6 +82,14 @@ def test_food_logged_before_the_first_weigh_in_shows_the_water_has_already_gone(
             del weights[day]
         late.append(estimates(weights, calories, guess=2500)[21].tdee)
     assert fmean(late) == pytest.approx(2500, abs=40)
+
+
+def test_food_from_long_before_the_first_weigh_in_changes_nothing():
+    weights, calories = person(1, tdee=2500)
+    expected = estimates(weights, calories, guess=2500)
+    calories[min(weights) - timedelta(days=365)] = 2100
+
+    assert estimates(weights, calories, guess=2500) == expected
 
 
 def test_one_big_meal_barely_moves_the_trend():

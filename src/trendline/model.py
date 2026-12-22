@@ -37,7 +37,9 @@ class Settings:
     noise_sd: float = 0.5
     drift_sd: float = 10
     # For how fast TDEE is climbing or falling. Without this, it lagged far behind for
-    # made-up people who got more active all through a cut.
+    # made-up people who got more active all through a cut. TDEE is most likely steady
+    # at first, so it starts out surer than it would become.
+    first_climb_sd: float = 1.5
     climb_fade: float = 0.995
     climb_sd: float = 0.35
     # The kg of water that comes with eating 1,000 kcal a day more, and goes with
@@ -81,18 +83,16 @@ def follow(
     guess: float | None,
     settings: Settings,
 ) -> Iterator[tuple[Estimate, Miss | None]]:
-    """A Kalman filter over six things.
+    """A Kalman filter over five things.
 
-    They're true weight, temporary water, water from food, TDEE, how fast TDEE is
-    climbing, and how much water comes with 1,000 kcal a day.
+    They're true weight, temporary water, TDEE, how fast TDEE is climbing, and how much
+    water comes with 1,000 kcal a day.
 
     With each estimate comes how far out the model was about that day's weigh-in.
     One far from what it expected is set aside, unless the next one is closer to it
     than to the trend, which means the weight really has moved: with a new scale, say.
     """
-    first, last = min(weights), max(weights)
-    # Food from before the first weigh-in shows how much water has already gone.
-    day = min([first, *calories])
+    day, last = min(weights), max(weights)
     guess_sd, first_water_sd = 500.0, settings.water_sd
     if guess is None:
         first_week = list(calories.values())[:7]
@@ -101,36 +101,50 @@ def follow(
         # They may have just started eating less, with nothing to show it.
         first_water_sd = 1.5
 
-    # With no water from food yet, as if everyone was at maintenance before.
-    state = [weights[first], 0.0, 0.0, guess, 0.0, settings.food_water]
-    # TDEE is most likely steady at first, so it starts out surer than it would become.
-    unsure = [100.0, first_water_sd, 0.0, guess_sd, 1.5, settings.food_water_sd]
-    spread = [[sd**2 * (i == j) for j in range(6)] for i, sd in enumerate(unsure)]
+    # What they've eaten lately, as if everyone was at maintenance before. Food from
+    # before the first weigh-in shows how much water has already gone.
+    lately = guess
+    for then in sorted(calories):
+        if 0 < (day - then).days <= 28:
+            lately += (calories[then] - lately) / FOOD_WATER_DAYS
+
+    state = [weights[day], 0.0, guess, 0.0, settings.food_water]
+    unsure = [
+        100.0,
+        first_water_sd,
+        guess_sd,
+        settings.first_climb_sd,
+        settings.food_water_sd,
+    ]
+    spread = [[sd**2 * (i == j) for j in range(5)] for i, sd in enumerate(unsure)]
     smooth_water = 0.0
     # The last weigh-in, if it was set aside.
     held: float | None = None
     while True:
         miss, aside = None, False
+        # What each part adds to the scale.
+        shows = [1.0, 1.0, 0.0, 0.0, (lately - guess) / 1000]
         if day in weights:
             kg = weights[day]
-            miss = _miss(state, spread, kg, settings)
+            miss = _miss(state, spread, shows, kg, settings)
             if held is not None and abs(kg - held) < abs(miss.kg):
                 # The spread now covers the whole jump, so this one is never set aside.
                 spread[0][0] += miss.kg**2
-                miss = _miss(state, spread, kg, settings)
+                miss = _miss(state, spread, shows, kg, settings)
             aside = miss.sds > SET_ASIDE_SD
             if not aside:
-                state, spread = _weigh(state, spread, miss)
+                state, spread = _weigh(state, spread, shows, miss)
             held = kg if aside else None
-        weight, water, food_water, tdee, _, _ = state
-        smooth_water += WATER_SHARE * (water + food_water - smooth_water)
-        if day >= first:
-            sd = spread[3][3] ** 0.5
-            yield Estimate(day, weight + smooth_water, tdee, sd, aside), miss
+        weight, _, tdee, _, _ = state
+        smooth_water += WATER_SHARE * (_dot(shows, state) - weight - smooth_water)
+        sd = spread[2][2] ** 0.5
+        yield Estimate(day, weight + smooth_water, tdee, sd, aside), miss
         if day == last:
             return
         kcal, kcal_sd = _eaten(calories, day)
-        state, spread = _next_day(state, spread, kcal, kcal_sd, guess, settings)
+        state, spread = _next_day(state, spread, kcal, kcal_sd, settings)
+        if kcal is not None:
+            lately += (kcal - lately) / FOOD_WATER_DAYS
         day += dt.timedelta(days=1)
 
 
@@ -152,23 +166,26 @@ def _eaten(calories: dict[dt.date, float], day: dt.date) -> tuple[float | None, 
     return sum(lately.values()) / len(lately), sd
 
 
-def _on_scale(values: list[float]) -> float:
-    """What a scale shows: the weight and both kinds of water."""
-    return sum(values[:3])
+def _dot(ones: list[float], others: list[float]) -> float:
+    return sum(one * other for one, other in zip(ones, others, strict=True))
 
 
 def _miss(
-    state: list[float], spread: list[list[float]], kg: float, settings: Settings
+    state: list[float],
+    spread: list[list[float]],
+    shows: list[float],
+    kg: float,
+    settings: Settings,
 ) -> Miss:
-    variance = _on_scale([_on_scale(row) for row in spread]) + settings.noise_sd**2
-    return Miss(kg - _on_scale(state), variance)
+    variance = _dot(shows, [_dot(shows, row) for row in spread])
+    return Miss(kg - _dot(shows, state), variance + settings.noise_sd**2)
 
 
 def _weigh(
-    state: list[float], spread: list[list[float]], miss: Miss
+    state: list[float], spread: list[list[float]], shows: list[float], miss: Miss
 ) -> tuple[list[float], list[list[float]]]:
     """Share out the surprise in a weigh-in by how unsure we are of each part."""
-    seen = [_on_scale(row) for row in spread]
+    seen = [_dot(shows, row) for row in spread]
     gain = [part / miss.variance for part in seen]
     state = [value + share * miss.kg for value, share in zip(state, gain, strict=True)]
     spread = [
@@ -183,23 +200,20 @@ def _next_day(
     spread: list[list[float]],
     kcal: float | None,
     kcal_sd: float,
-    guess: float,
     settings: Settings,
 ) -> tuple[list[float], list[list[float]]]:
-    per_kcal, share = 1 / KCAL_PER_KG, 1 / FOOD_WATER_DAYS
-    climbs, climb_fade, climb_sd = 1, settings.climb_fade, settings.climb_sd
+    per_kcal, climbs = 1 / KCAL_PER_KG, 1
+    climb_fade, climb_sd = settings.climb_fade, settings.climb_sd
     if kcal is None:
         # A change in weight says nothing about TDEE, or whether it's climbing.
-        kcal, per_kcal, share = 0.0, 0.0, 0.0
-        climbs, climb_fade, climb_sd = 0, 1.0, 0.0
-    above = (kcal - guess) / 1000
+        kcal, per_kcal, climbs = 0.0, 0.0, 0
+        climb_fade, climb_sd = 1.0, 0.0
 
     def carry(values: Iterable[float]) -> list[float]:
-        weight, water, food_water, tdee, climb, per_1000 = values
+        weight, water, tdee, climb, per_1000 = values
         return [
             weight - tdee * per_kcal,
             water * settings.water_fade,
-            food_water + (per_1000 * above - food_water) * share,
             tdee + climb * climbs,
             climb * climb_fade,
             per_1000,
@@ -210,6 +224,6 @@ def _next_day(
     spread = [carry(column) for column in zip(*map(carry, spread), strict=True)]
     spread[0][0] += 0.02**2 + (kcal_sd / KCAL_PER_KG) ** 2
     spread[1][1] += settings.water_sd**2 * (1 - settings.water_fade**2)
-    spread[3][3] += settings.drift_sd**2
-    spread[4][4] += climb_sd**2
+    spread[2][2] += settings.drift_sd**2
+    spread[3][3] += climb_sd**2
     return state, spread
