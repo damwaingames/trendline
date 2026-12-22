@@ -4,7 +4,6 @@ import datetime as dt
 
 from trendline.entries import BodyFat, Entry, Food, Measurements, WeighIn
 from trendline.profile import CM_PER, KG_PER, Profile
-lazy from trendline.week import Far
 
 # Mark a weigh-in that the trend set aside, in the log and on graphs. On a graph,
 # an arrow means it's past the top or bottom.
@@ -90,30 +89,6 @@ def describe(entry: Entry, profile: Profile) -> str:
                 f"{value:g}{unit}" for value, unit in parts if value is not None
             )
     return "measurements"
-
-
-def save_far_weight(far: Far, profile: Profile) -> str:
-    """Whether to save a weigh-in that's far from what the trend expected."""
-    unit = profile.weight_unit
-    shown, expected, gap = (
-        round(value / KG_PER[unit], 1)
-        for value in (far.kg, far.expected_kg, far.kg - far.expected_kg)
-    )
-    way = "above" if gap > 0 else "below"
-    question = (
-        f"Save {shown:g} {unit}? It's {abs(gap):g} {unit} {way} the "
-        f"{expected:g} {unit} your trend expected."
-    )
-    if far.set_aside:
-        question += (
-            " The trend will set it aside unless your next weigh-in agrees with it."
-        )
-    return question
-
-
-def save_high_calories(kcal: float) -> str:
-    """Whether to save a day's calories that look like a typo."""
-    return f"Save {kcal:g} kcal? Check it doesn't have an extra digit."
 
 
 def describe_fully(entry: Entry, profile: Profile) -> str:

@@ -18,6 +18,7 @@ from trendline.entries import (
     Measurements,
     WeighIn,
     explain,
+    not_in_future,
     number,
     percent_range,
     read_date,
@@ -256,9 +257,8 @@ def _filled(cell: object) -> bool:
 
 
 def _day(cell: object) -> dt.date:
-    if isinstance(cell, dt.datetime):
-        return cell.date()
-    return read_date(str(cell))
+    day = cell.date() if isinstance(cell, dt.datetime) else read_date(str(cell))
+    return not_in_future(day)
 
 
 def write(path: Path, entries: Iterable[Entry]) -> None:

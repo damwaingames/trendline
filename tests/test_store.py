@@ -3,6 +3,7 @@ from datetime import date, timedelta
 
 from factories import days_ago, log_loss, week_of_targets
 from pydantic import TypeAdapter
+from textual.widgets import Input, Label
 
 from trendline.entries import Food, Measurements
 from trendline.store import MIGRATIONS, Store
@@ -112,6 +113,19 @@ def test_an_entry_from_tomorrow_can_still_be_read_and_removed(
     async def steps(pilot):
         for page in "12345":
             await pilot.press(page)
+            await pilot.pause()
+        await pilot.press("up")
+        for key, name in (("enter", "weight"), ("m", "waist")):
+            await pilot.press(key)
+            await pilot.pause()
+            dialog = pilot.app.screen
+            assert str(tomorrow) in {box.value for box in dialog.query(Input)}
+            dialog.query_one(f"#{name}", Input).value = "79"
+            await pilot.press("ctrl+s")
+            await pilot.pause()
+            problem = str(dialog.query_one("#problem", Label).render())
+            assert "in the future" in problem
+            await pilot.press("escape")
             await pilot.pause()
 
     drive(steps)
