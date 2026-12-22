@@ -8,7 +8,6 @@ Everything is judged on the second half, by forecasting weight 28 days ahead.
 """
 
 import datetime as dt
-import math
 from collections.abc import Callable
 from itertools import product
 from pathlib import Path
@@ -16,11 +15,10 @@ from statistics import fmean, linear_regression
 
 import typer
 
+from trendline.feedback import AHEAD, NEAR, Days, between, likelihood, near
 from trendline.model import KCAL_PER_KG, Settings, estimates, follow
 from trendline.store import Store
 
-AHEAD = dt.timedelta(days=28)
-NEAR = dt.timedelta(days=3)
 WARM_UP = dt.timedelta(days=14)
 GRID = [
     Settings(water_fade=fade, water_sd=water, noise_sd=noise, drift_sd=drift)
@@ -31,22 +29,6 @@ GRID = [
         (5, 10, 15, 25, 40),
     )
 ]
-Days = dict[dt.date, float]
-
-
-def between(days: Days, start: dt.date, end: dt.date) -> list[float]:
-    return [value for day, value in days.items() if start <= day < end]
-
-
-def likelihood(weights: Days, calories: Days, settings: Settings) -> float:
-    """Average log likelihood of each weigh-in, given everything before it."""
-    ready = min(calories) + WARM_UP
-    misses = [
-        miss
-        for day, miss in follow(weights, calories, None, settings)
-        if miss and day.date >= ready
-    ]
-    return fmean(-(math.log(m.variance) + m.kg**2 / m.variance) / 2 for m in misses)
 
 
 def regression(weights: Days, calories: Days, day: dt.date) -> float:
@@ -54,11 +36,6 @@ def regression(weights: Days, calories: Days, day: dt.date) -> float:
     used = {on: kg for on, kg in weights.items() if start <= on <= day}
     slope = linear_regression([on.toordinal() for on in used], list(used.values()))[0]
     return fmean(between(calories, start, day)) - slope * KCAL_PER_KG
-
-
-def near(weights: Days, day: dt.date) -> list[float]:
-    """The weigh-ins within three days of a date, to average out daily noise."""
-    return between(weights, day - NEAR, day + NEAR + dt.timedelta(days=1))
 
 
 def judge(
@@ -94,10 +71,15 @@ def main(folder: Path) -> None:
         {day: kg for day, kg in weights.items() if day < split},
         {day: kcal for day, kcal in calories.items() if day < split},
     )
-    tuned = max(GRID, key=lambda settings: likelihood(*tuning, settings))
+    ready = min(calories) + WARM_UP
+
+    def score(settings: Settings) -> float:
+        return likelihood(follow(*tuning, None, settings), ready)
+
+    tuned = max(GRID, key=score)
     typer.echo(f"Tuned on {min(calories)} to {split}: {tuned}")
     for name, settings in (("current", Settings()), ("tuned", tuned)):
-        typer.echo(f"  {name} likelihood {likelihood(*tuning, settings):.3f}")
+        typer.echo(f"  {name} likelihood {score(settings):.3f}")
 
     # Scoring a date uses weigh-ins around it, so stay clear of the tuning half.
     first, last = split + NEAR, min(max(calories), max(weights)) - AHEAD - NEAR

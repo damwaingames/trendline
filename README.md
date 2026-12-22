@@ -154,6 +154,18 @@ Your entries and settings are in `trendline.db`, in your user data folder:
 
 To keep it somewhere else, set `TRENDLINE_DATA_DIR` to another folder. To back everything up, copy `trendline.db`. `trendline export backup.csv` writes every entry to a CSV file that `import` can read, but leaves out settings, day types, targets and breaks.
 
+## How well it predicts your weight
+
+```sh
+trendline feedback feedback.toml
+```
+
+This writes a short text file with scores for how well trendline predicted your next weigh-in, and your weight 4 weeks ahead. It has them for the settings the model uses now, and with each one a bit lower and higher. Added up over many people, the scores would show which settings suit everyone best.
+
+The file doesn't have your weights, calories, TDEE, dates, body fat or measurements in it. It does say roughly how many weeks you've logged, and how many days a week you usually weigh in and log food. You need about four months of both.
+
+trendline doesn't send it anywhere, and there's nowhere to send it yet.
+
 ## Work on the code
 
 ```sh
