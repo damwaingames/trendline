@@ -156,3 +156,18 @@ def test_a_weigh_in_far_from_the_trend_asks_and_no_saves_nothing(
 
     assert refused.exit_code != 0
     assert saved(WeighIn(date=weighed)) is None
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        pytest.param(("food", "24000"), id="food"),
+        pytest.param(("all", "80", "24000"), id="weight and food"),
+    ],
+)
+def test_calories_with_an_extra_zero_ask_and_no_saves_nothing(run, data_dir, args):
+    refused = run("log", *args, "--date", DAY, answers="n\n")
+
+    assert refused.exit_code != 0
+    with Store(data_dir) as store:
+        assert store.read().first_day is None

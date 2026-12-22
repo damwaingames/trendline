@@ -5,7 +5,6 @@ from contextlib import suppress
 from typing import Annotated, ClassVar, Literal, Self
 
 from pydantic import (
-    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
@@ -55,7 +54,6 @@ def not_in_future(day: dt.date) -> dt.date:
     return day
 
 
-Day = Annotated[dt.date, AfterValidator(not_in_future)]
 Amount = Annotated[float, Field(ge=0)]
 Percent = Annotated[float, Field(gt=0, lt=100)]
 Length = Annotated[float, Field(gt=0, lt=500)]
@@ -68,7 +66,9 @@ class Entry(BaseModel):
     table: ClassVar[str]
     keys: ClassVar[tuple[str, ...]] = ("date",)
 
-    date: Day
+    # A saved one can be from tomorrow, after flying west over the date line, say. So
+    # `not_in_future` is only for dates that are typed or imported.
+    date: dt.date
 
     @property
     def key(self) -> tuple:

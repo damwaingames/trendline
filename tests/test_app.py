@@ -631,3 +631,27 @@ def test_a_weigh_in_far_from_the_trend_is_saved_only_once_confirmed(
 
     with Store(data_dir) as store:
         assert store.read().weights[days_ago(0)] == 89.2
+
+
+def test_one_question_covers_both_a_far_weigh_in_and_too_many_calories(
+    drive, settled, data_dir
+):
+    with Store(data_dir) as store:
+        log_loss(store, end=days_ago(2))
+
+    async def steps(pilot):
+        await pilot.press("l")
+        await fill(pilot, weight="89.2", kcal="24000")
+        await pilot.press("ctrl+s")
+        await pilot.pause()
+        asked = str(pilot.app.screen.query_one(".question Label", Label).render())
+        assert "89.2 kg" in asked
+        assert "24000 kcal" in asked
+        await pilot.press("y")
+        await pilot.pause()
+
+    drive(steps)
+
+    with Store(data_dir) as store:
+        assert store.read().weights[days_ago(0)] == 89.2
+        assert store.read().calories[days_ago(1)] == 24000

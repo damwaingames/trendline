@@ -16,7 +16,6 @@ from trendline.describe import (
     SHORT,
     describe,
     label,
-    save_far_weight,
 )
 from trendline.entries import (
     KINDS,
@@ -51,6 +50,7 @@ from trendline.settings import CHOICES, SETTINGS, change_settings, show_setting
 from trendline.store import NewerData, Store
 from trendline.targets import Week
 lazy from trendline.app import TrendlineApp
+lazy from trendline.checks import questions
 lazy from trendline.report import overlaps
 lazy from trendline.summary import (
     MOSTLY_GUESS,
@@ -60,7 +60,6 @@ lazy from trendline.summary import (
     summary,
 )
 lazy from trendline.week import (
-    far_from_trend,
     missing_for,
     past_week,
     read_trend,
@@ -92,11 +91,16 @@ def typed_date(text: str) -> dt.date:
         return read_date(text)
 
 
+def logged_date(text: str) -> dt.date:
+    with input_errors():
+        return not_in_future(read_date(text))
+
+
 Date = Annotated[
     dt.date | None,
     typer.Option(
         "--date",
-        parser=typed_date,
+        parser=logged_date,
         metavar="YYYY-MM-DD",
         help="The entry's date, such as 2026-01-31.",
     ),
@@ -235,10 +239,8 @@ def log_values(
                 f"{found['kcal']:g} kcal. Weight goes first. Is that right?",
                 abort=True,
             )
-        if weighed:
-            far = far_from_trend(store.read(), weighed, kg)
-            if far:
-                typer.confirm(save_far_weight(far, profile), abort=True)
+        for question in questions(store.read(), entries):
+            typer.confirm(question, abort=True)
         record(store, profile, entries)
 
 
@@ -635,7 +637,7 @@ def show_targets(
         dt.date | None,
         typer.Option(
             "--from",
-            parser=typed_date,
+            parser=logged_date,
             metavar="YYYY-MM-DD",
             help="Work out the week from a past date, as if you'd asked then.",
         ),
@@ -643,7 +645,7 @@ def show_targets(
 ) -> None:
     """This week's calories and macros, for your phase and rate."""
     with input_errors(), Store(ctx.obj) as store:
-        today = not_in_future(start or dt.date.today())
+        today = start or dt.date.today()
         records = store.read()
         if start and (gaps := missing_for(records, today)):
             typer.echo("Nothing was saved. Log these first:", err=True)

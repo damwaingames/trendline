@@ -51,7 +51,9 @@ def known_type(profile: Profile, name: str) -> str:
 def set_type(store: Store, name: str, extra: float, weekdays: list[str]) -> str:
     """Replace what a day type had. A weekday it takes leaves its old type."""
     old = store.profile()
-    name = spelled(old, name)
+    name = spelled(old, name.strip())
+    if not name:
+        raise ValueError("Give it a name.")
     changes = {
         "day_types": old.day_types | {name: extra},
         "usual_week": without_type(old, name) | dict.fromkeys(weekdays, name),

@@ -12,12 +12,12 @@ from textual.containers import Horizontal, Vertical
 from textual.message import Message
 from textual.widgets import Input, Label
 
+from trendline.checks import questions
 from trendline.describe import (
     LENGTHS,
     NUTRIENTS,
     ends,
     label,
-    save_far_weight,
     short_date,
 )
 from trendline.dialogs import Ask, Dialog
@@ -36,7 +36,6 @@ from trendline.page import DAY
 from trendline.planning import scale_names
 from trendline.profile import CM_PER, KG_PER
 from trendline.store import Store
-from trendline.week import far_from_trend
 
 
 @dataclass(frozen=True)
@@ -230,18 +229,13 @@ class EntriesDialog(Dialog[None]):
         self.app.push_screen(Ask(question), move)
 
     def question(self) -> str | None:
-        records = self.store.read()
-        for panel in self.panels:
-            for entry in panel.changes():
-                match entry:
-                    case WeighIn(weight_kg=float(kg)):
-                        far = far_from_trend(records, entry.date, kg)
-                        if far:
-                            return save_far_weight(far, records.profile)
-        return None
+        return "\n\n".join(questions(self.store.read(), self.changes())) or None
+
+    def changes(self) -> list[Entry]:
+        return [entry for panel in self.panels for entry in panel.changes()]
 
     def save(self) -> None:
-        changed = [*panel.changes() for panel in self.panels]
+        changed = self.changes()
         self.store.save(
             *(entry for entry in changed if not entry.empty),
             removing=[entry for entry in changed if entry.empty],

@@ -419,6 +419,7 @@ def test_day_types_can_be_moved_and_removed(run, boxing):
     assert "mon" not in run("days", "list").output.split("running")[0]
     assert run("days", "change", date.today(), "swimming").exit_code != 0
     assert run("days", "set", "rest", "0", "someday").exit_code != 0
+    assert run("days", "set", " ", "300").exit_code != 0
 
     run("days", "change", date.today(), "boxing")
     assert run("days", "remove", "boxing").exit_code == 0

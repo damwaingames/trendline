@@ -25,9 +25,6 @@ WATER_SHARE = 0.25
 # A weigh-in this many standard deviations from what the model expected is set aside,
 # as a typo would be. Made-up people with no typos come no further out than 6.
 SET_ASIDE_SD = 7
-# Saving one this far out asks first. Made-up people with no typos get asked about
-# once in 1,700 weigh-ins.
-ASK_SD = 4
 
 
 @dataclass(frozen=True)
