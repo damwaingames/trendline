@@ -21,7 +21,7 @@ from trendline.week import (
     weight_basis,
 )
 
-MOSTLY_GUESS = "This is still mostly a guess. It needs more days of data."
+MOSTLY_GUESS = "This is still mostly a guess. Logging your food on more days will help."
 NEEDS_WEIGHT = "Log a weight first, with trendline log weight."
 NEEDS_TDEE = (
     "For a TDEE, log some calories. For a starting guess, use trendline "
