@@ -34,6 +34,9 @@ SET_ASIDE_SD = 7
 class Settings:
     water_fade: float = 0.93
     water_sd: float = 1.0
+    # With no first guess, they may have just started eating less, with nothing to show
+    # it, so more of a change in weight could be water.
+    unguessed_water_sd: float = 1.5
     noise_sd: float = 0.5
     drift_sd: float = 10
     # For how fast TDEE is climbing or falling. Without this, it lagged far behind for
@@ -98,8 +101,7 @@ def follow(
         first_week = list(calories.values())[:7]
         guess = sum(first_week) / len(first_week) if first_week else 0.0
         guess_sd = 1000.0
-        # They may have just started eating less, with nothing to show it.
-        first_water_sd = 1.5
+        first_water_sd = max(first_water_sd, settings.unguessed_water_sd)
 
     # What they've eaten lately, as if everyone was at maintenance before. Food from
     # before the first weigh-in shows how much water has already gone.
@@ -108,7 +110,8 @@ def follow(
         if 0 < (day - then).days <= 28:
             lately += (calories[then] - lately) / FOOD_WATER_DAYS
 
-    state = [weights[day], 0.0, guess, 0.0, settings.food_water]
+    food_water = settings.food_water * (lately - guess) / 1000
+    state = [weights[day] - food_water, 0.0, guess, 0.0, settings.food_water]
     unsure = [
         100.0,
         first_water_sd,
@@ -117,7 +120,7 @@ def follow(
         settings.food_water_sd,
     ]
     spread = [[sd**2 * (i == j) for j in range(5)] for i, sd in enumerate(unsure)]
-    smooth_water = 0.0
+    smooth_water = food_water
     # The last weigh-in, if it was set aside.
     held: float | None = None
     while True:
@@ -202,28 +205,21 @@ def _next_day(
     kcal_sd: float,
     settings: Settings,
 ) -> tuple[list[float], list[list[float]]]:
-    per_kcal, climbs = 1 / KCAL_PER_KG, 1
-    climb_fade, climb_sd = settings.climb_fade, settings.climb_sd
-    if kcal is None:
-        # A change in weight says nothing about TDEE, or whether it's climbing.
-        kcal, per_kcal, climbs = 0.0, 0.0, 0
-        climb_fade, climb_sd = 1.0, 0.0
-
     def carry(values: Iterable[float]) -> list[float]:
         weight, water, tdee, climb, per_1000 = values
-        return [
-            weight - tdee * per_kcal,
-            water * settings.water_fade,
-            tdee + climb * climbs,
-            climb * climb_fade,
-            per_1000,
-        ]
+        water *= settings.water_fade
+        if kcal is None:
+            # A change in weight says nothing about TDEE, or whether it's climbing.
+            return [weight, water, tdee, climb, per_1000]
+        weight -= tdee / KCAL_PER_KG
+        return [weight, water, tdee + climb, climb * settings.climb_fade, per_1000]
 
     state = carry(state)
-    state[0] += kcal * per_kcal
     spread = [carry(column) for column in zip(*map(carry, spread), strict=True)]
     spread[0][0] += 0.02**2 + (kcal_sd / KCAL_PER_KG) ** 2
     spread[1][1] += settings.water_sd**2 * (1 - settings.water_fade**2)
     spread[2][2] += settings.drift_sd**2
-    spread[3][3] += climb_sd**2
+    if kcal is not None:
+        state[0] += kcal / KCAL_PER_KG
+        spread[3][3] += settings.climb_sd**2
     return state, spread

@@ -84,6 +84,25 @@ def test_food_logged_before_the_first_weigh_in_shows_the_water_has_already_gone(
     assert fmean(late) == pytest.approx(2500, abs=40)
 
 
+def test_the_trend_starts_at_the_first_weigh_in_when_food_was_logged_before_it():
+    day = date(2026, 1, 31)
+    calories = {day - timedelta(days=ago): 1500.0 for ago in range(1, 29)}
+
+    (first,) = estimates({day: 120}, calories, guess=2800)
+
+    assert first.weight_kg == pytest.approx(120)
+
+
+def test_tdee_stays_put_while_nothing_is_logged():
+    weights, calories = person(1, tdee=2500, falls=-3, days=200)
+    for day in sorted(weights)[100:190]:
+        del weights[day], calories[day]
+
+    history = estimates(weights, calories, guess=2500)
+
+    assert history[189].tdee == pytest.approx(history[108].tdee)
+
+
 def test_food_from_long_before_the_first_weigh_in_changes_nothing():
     weights, calories = person(1, tdee=2500)
     expected = estimates(weights, calories, guess=2500)

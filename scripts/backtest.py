@@ -1,6 +1,7 @@
 """Compare the TDEE model with an 84-day regression on someone's own history.
 
-Settings are tuned on the first half, by how well they predict each next weigh-in.
+The settings in GRID are tuned on the first half, by how well they predict each next
+weigh-in. The rest keep their defaults.
 Everything is judged on the second half, by forecasting weight 28 days ahead.
 
     uv run python scripts/backtest.py FOLDER_WITH_TRENDLINE_DB
