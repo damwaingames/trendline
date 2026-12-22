@@ -12,7 +12,14 @@ from textual.containers import Horizontal, Vertical
 from textual.message import Message
 from textual.widgets import Input, Label
 
-from trendline.describe import LENGTHS, NUTRIENTS, ends, label, short_date
+from trendline.describe import (
+    LENGTHS,
+    NUTRIENTS,
+    ends,
+    label,
+    save_far_weight,
+    short_date,
+)
 from trendline.dialogs import Ask, Dialog
 from trendline.entries import (
     BodyFat,
@@ -29,6 +36,7 @@ from trendline.page import DAY
 from trendline.planning import scale_names
 from trendline.profile import CM_PER, KG_PER
 from trendline.store import Store
+from trendline.week import far_from_trend
 
 
 @dataclass(frozen=True)
@@ -220,6 +228,17 @@ class EntriesDialog(Dialog[None]):
         have = "already has entries" if len(taken) == 1 else "already have entries"
         question = f"{' and '.join(taken)} {have}. Replace what you've typed?"
         self.app.push_screen(Ask(question), move)
+
+    def question(self) -> str | None:
+        records = self.store.read()
+        for panel in self.panels:
+            for entry in panel.changes():
+                match entry:
+                    case WeighIn(weight_kg=float(kg)):
+                        far = far_from_trend(records, entry.date, kg)
+                        if far:
+                            return save_far_weight(kg, *far, records.profile)
+        return None
 
     def save(self) -> None:
         changed = [*panel.changes() for panel in self.panels]

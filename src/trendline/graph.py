@@ -6,6 +6,8 @@ from itertools import combinations, pairwise
 from math import ceil, inf
 from statistics import fmean
 
+from trendline.describe import ABOVE, ASIDE, BELOW
+
 Cell = tuple[str, str]
 Points = Sequence[float | None]
 
@@ -51,9 +53,17 @@ def line_scale(values: Points, least: float, height: int) -> Callable[[float], i
 
 
 def lines(
-    points: Points, dots: Points, down: Callable[[float], int], width: int, height: int
+    points: Points,
+    dots: Points,
+    down: Callable[[float], int],
+    width: int,
+    height: int,
+    aside: Points = (),
 ) -> list[list[Cell]]:
-    """A line through the points, with the dots marked apart from it."""
+    """A line through the points, with the dots marked apart from it.
+
+    Values set aside are marked too, and kept inside the graph.
+    """
 
     bits: dict[tuple[int, int], int] = {}
 
@@ -82,6 +92,12 @@ def lines(
         # With several dots to a column, they would hide the line.
         if cell and (cell not in cells or not crowded):
             cells[cell] = "•", MARK
+    lowest = height * 4 - 1
+    for x, value in zip(across, aside, strict=bool(aside)):
+        if value is not None:
+            y = down(value)
+            sign = ABOVE if y < 0 else BELOW if y > lowest else ASIDE
+            cells[min(max(y, 0), lowest) // 4, x // 2] = sign, MARK
     return [
         [cells.get((row, column), (" ", "")) for column in range(width)]
         for row in range(height)

@@ -8,7 +8,7 @@ from statistics import fmean
 
 from trendline.describe import LENGTHS, NUTRIENTS, date_of, ends, label, wanted
 from trendline.entries import BodyFat, Measurements
-from trendline.estimate import Estimate
+from trendline.estimate import Estimate, set_aside
 from trendline.graph import (
     Cell,
     Points,
@@ -49,11 +49,13 @@ class Lines:
     dated: bool = False
     # How high and low each day's value could be.
     ranges: Sequence[tuple[float, float] | None] = ()
+    # Dots that were set aside, which don't change the scale.
+    aside: Points = ()
 
     def draw(self, width: int, height: int) -> list[list[Cell]]:
         columns = [x // 2 for x in line_dots(width, len(self.days))]
         down = line_scale([*self.points, *self.dots], self.least, height - 1)
-        rows = lines(self.points, self.dots, down, width, height - 1)
+        rows = lines(self.points, self.dots, down, width, height - 1, self.aside)
         return [*rows, labels(self.days, columns, width, self.dated)]
 
 
@@ -106,14 +108,18 @@ def weight(
     moved, value = f"{change:+.2f}", f"{trend[now.date]:.1f} {unit}"
     if now.date < days[0]:
         return Stat("Weight", value, needs=last_weighed(now))
-    dots = [weighed[day] / per if day in weighed else None for day in days]
+    aside = set_aside(history)
+    kept = [
+        weighed[day] / per if day in weighed.keys() - aside else None for day in days
+    ]
+    left = [weighed[day] / per if day in aside else None for day in days]
     return Stat(
         "Weight",
         value,
         (f"trend, {moved} in {ago} days", f"{moved}, {ago} days", moved)
         if ago
         else ("trend",),
-        Lines(days, [trend.get(day) for day in days], dots, 2 / per),
+        Lines(days, [trend.get(day) for day in days], kept, 2 / per, aside=left),
     )
 
 

@@ -1,8 +1,10 @@
 from datetime import date, timedelta
 
 import pytest
+from factories import log_loss
 
 from trendline.entries import BodyFat, Food, Measurements, WeighIn
+from trendline.store import Store
 
 DAY = date(2026, 1, 2)
 DAY_BEFORE = date(2026, 1, 1)
@@ -123,3 +125,22 @@ def test_removing_one_body_fat_reading_keeps_the_others(run, saved):
     assert saved(BodyFat(date=DAY, method="scale")).low == 30
     assert saved(WeighIn(date=DAY)).weight_kg == 90.1
     assert saved(Food(date=DAY_BEFORE)).kcal == 2400
+
+
+@pytest.mark.parametrize(
+    "kg",
+    [
+        pytest.param("89.2", id="set aside"),
+        pytest.param("84", id="used, but far enough to ask"),
+    ],
+)
+def test_a_weigh_in_far_from_the_trend_asks_and_no_saves_nothing(
+    run, saved, data_dir, kg
+):
+    with Store(data_dir) as store:
+        log_loss(store, end=DAY)
+    weighed = DAY + timedelta(days=1)
+    refused = run("log", "weight", kg, "--date", weighed, answers="n\n")
+
+    assert refused.exit_code != 0
+    assert saved(WeighIn(date=weighed)) is None

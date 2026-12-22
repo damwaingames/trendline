@@ -13,6 +13,7 @@ from textual.reactive import reactive
 from textual.widget import Widget
 from textual.widgets import Label
 
+from trendline.describe import ABOVE, ASIDE, BELOW
 from trendline.graph import (
     MARK,
     Cell,
@@ -126,7 +127,7 @@ def line_chart(
     drawn = (*graph.points, *graph.dots, *ends)
     values = [value for value in drawn if value is not None]
     down = line_scale(values, graph.least, height)
-    rows = lines(graph.points, graph.dots, down, width, height)
+    rows = lines(graph.points, graph.dots, down, width, height, graph.aside)
     columns = [x // 2 for x in line_dots(width, len(graph.days))]
     if graph.ranges:
         fill_ranges(rows, graph.ranges, columns, down)
@@ -215,6 +216,8 @@ class Chart(Widget):
             parts.append([("  ", BAND), (" likely range", MUTED)])
         if isinstance(graph, Lines) and any(graph.dots):
             parts.append([("•", MARK), (" logged", MUTED)])
+        if isinstance(graph, Lines) and any(graph.aside):
+            parts.append([(f"{ASIDE}{ABOVE}{BELOW}", MARK), (" set aside", MUTED)])
         if graph and any(
             rest.first <= graph.days[-1] and rest.last >= graph.days[0]
             for rest in self.breaks

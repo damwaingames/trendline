@@ -10,6 +10,8 @@ class Estimate(NamedTuple):
     weight_kg: float
     tdee: float
     tdee_sd: float
+    # That day's weigh-in wasn't used, as it was too far from the trend.
+    set_aside: bool = False
 
     @property
     def tdee_range(self) -> tuple[float, float]:
@@ -18,3 +20,8 @@ class Estimate(NamedTuple):
     @property
     def mostly_guess(self) -> bool:
         return self.tdee_sd > 250
+
+
+def set_aside(history: list[Estimate]) -> set[dt.date]:
+    """The dates of weigh-ins that the trend set aside."""
+    return {day.date for day in history if day.set_aside}

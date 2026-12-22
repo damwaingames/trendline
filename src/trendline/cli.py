@@ -10,7 +10,14 @@ import typer
 from typer.models import OptionInfo
 
 from trendline import files
-from trendline.describe import LENGTHS, NUTRIENTS, SHORT, describe, label
+from trendline.describe import (
+    LENGTHS,
+    NUTRIENTS,
+    SHORT,
+    describe,
+    label,
+    save_far_weight,
+)
 from trendline.entries import (
     KINDS,
     BodyFat,
@@ -52,7 +59,13 @@ lazy from trendline.summary import (
     needed,
     summary,
 )
-lazy from trendline.week import missing_for, past_week, read_trend, this_week
+lazy from trendline.week import (
+    far_from_trend,
+    missing_for,
+    past_week,
+    read_trend,
+    this_week,
+)
 
 app = typer.Typer()
 log = typer.Typer(no_args_is_help=True, help="Log a day's numbers.")
@@ -202,6 +215,9 @@ def log_values(
         if weighed:
             kg = found["weight"] * KG_PER[profile.weight_unit]
             entries.append(WeighIn(date=weighed, weight_kg=kg))
+            far = far_from_trend(store.read(), weighed, kg)
+            if far:
+                typer.confirm(save_far_weight(kg, *far, profile), abort=True)
             if "body_fat" in found:
                 fat = found["body_fat"]
                 entries.append(

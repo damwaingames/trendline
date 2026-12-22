@@ -132,6 +132,10 @@ class Dialog[T](Popup[T | None]):
     def save(self) -> T:
         raise NotImplementedError
 
+    def question(self) -> str | None:
+        """What to ask before saving, if what's typed looks like a mistake."""
+        return None
+
     def compose(self) -> ComposeResult:
         yield from self.fields()
         yield Label(id="problem", markup=False)
@@ -143,13 +147,27 @@ class Dialog[T](Popup[T | None]):
 
     def save_then(self, callback: Callable[[T], object]) -> None:
         problem = self.query_one("#problem", Label)
+
+        def save(yes: bool | None = True) -> None:
+            if not yes:
+                return
+            try:
+                result = self.save()
+            except ValueError as error:
+                problem.update(explain(error))
+            else:
+                problem.update("")
+                callback(result)
+
         try:
-            result = self.save()
+            question = self.question()
         except ValueError as error:
             problem.update(explain(error))
+            return
+        if question:
+            self.app.push_screen(Ask(question), save)
         else:
-            problem.update("")
-            callback(result)
+            save()
 
     def action_save(self) -> None:
         self.save_then(self.dismiss)

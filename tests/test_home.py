@@ -36,6 +36,19 @@ def test_weight_draws_the_trend_with_scale_readings_as_dots(
     drive(steps)
 
 
+def test_a_weigh_in_set_aside_shows_apart_from_the_others(drive, settled, data_dir):
+    with Store(data_dir) as store:
+        log_loss(store, end=days_ago(0))
+        store.save(WeighIn(date=days_ago(2), weight_kg=89.2))
+
+    async def steps(pilot):
+        shown = "".join(tile(pilot, "weight"))
+        assert shown.count("•") == 6
+        assert shown.count("↑") == 1
+
+    drive(steps)
+
+
 def marked(shown):
     """How many rows up the target is for each day, read from between the bars."""
     graph = [line[2:-2] for line in shown[2:-2]]
