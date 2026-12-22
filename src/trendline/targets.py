@@ -110,6 +110,7 @@ def lean_mass(
 
 
 class Goal(NamedTuple):
+    kind: Literal["weight", "bmi", "body fat"]
     name: str
     low: float
     high: float
@@ -122,10 +123,11 @@ def goals(profile: Profile, lean: LeanMass | None, weight_kg: float) -> list[Goa
     then_body_fat = profile.goal_body_fat is not None
     if profile.goal_weight_kg:
         kg = profile.goal_weight_kg
-        found.append(Goal("weight", kg, kg, then_body_fat))
+        found.append(Goal("weight", "weight", kg, kg, then_body_fat))
     if profile.goal_bmi and profile.height_cm:
         kg = profile.goal_bmi * (profile.height_cm / 100) ** 2
-        found.append(Goal(f"BMI {profile.goal_bmi:g}", kg, kg, then_body_fat))
+        name = f"BMI {profile.goal_bmi:g}"
+        found.append(Goal("bmi", name, kg, kg, then_body_fat))
     if profile.goal_body_fat and lean:
         low, high = profile.goal_body_fat
         # The weight where what's left of the lean mass is all but the goal's fat.
@@ -135,7 +137,7 @@ def goals(profile: Profile, lean: LeanMass | None, weight_kg: float) -> list[Goa
             for fat in (low, high)
         ]
         name = f"{low:g}% body fat" if low == high else f"{low:g}-{high:g}% body fat"
-        found.append(Goal(name, min(ends), max(ends)))
+        found.append(Goal("body fat", name, min(ends), max(ends)))
     return found
 
 

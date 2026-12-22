@@ -2895,6 +2895,28 @@ since 20458
 answer 1
 mention 0
 
+case tl_eats_more_unlogged only-yesterday-and-the-same-day-each-week
+first_day 20430
+unlogged_kcal 0 0 0 0 0 0 400 0 0 0 0 0 0 400 0 0 0 0 0 0 400 0 0 0 0 0 0 400
+kcal 2000 2000 2000 2000 2000 2000 NaN 2000 2000 2000 2000 2000 2000 NaN 2000 2000 2000 2000 2000 2000 NaN 2000 2000 2000 2000 2000 2000 NaN
+given_start
+given_since
+start 20458
+since 20458
+answer 1
+mention 1
+
+case tl_eats_more_unlogged only-7-days-ago-and-the-same-day-each-week
+first_day 20430
+unlogged_kcal 400 0 0 0 0 0 0 400 0 0 0 0 0 0 400 0 0 0 0 0 0 400 0 0 0 0 0 0
+kcal NaN 2000 2000 2000 2000 2000 2000 NaN 2000 2000 2000 2000 2000 2000 NaN 2000 2000 2000 2000 2000 2000 NaN 2000 2000 2000 2000 2000 2000
+given_start
+given_since
+start 20458
+since 20458
+answer 1
+mention 1
+
 case tl_eats_more_unlogged nothing-logged-last-week
 first_day 20430
 unlogged_kcal 0 0 0 0 0 400 400 0 0 0 0 0 400 400 0 0 0 0 0 400 400 0 0 0 0 0 400 400
@@ -2916,6 +2938,17 @@ start 20458
 since 20458
 answer 1
 mention 0
+
+case tl_eats_more_unlogged mentioned-29-days-ago
+first_day 20395
+unlogged_kcal 0 0 0 0 0 400 400 0 0 0 0 0 400 400 0 0 0 0 0 400 400 0 0 0 0 0 400 400 0 0 0 0 0 400 400 0 0 0 0 0 400 400 0 0 0 0 0 400 400 0 0 0 0 0 400 400 0 0 0 0 0 400 400
+kcal 2000 2000 2000 2000 2000 NaN NaN 2000 2000 2000 2000 2000 NaN NaN 2000 2000 2000 2000 2000 NaN NaN 2000 2000 2000 2000 2000 NaN NaN 2000 2000 2000 2000 2000 NaN NaN 2000 2000 2000 2000 2000 NaN NaN 2000 2000 2000 2000 2000 NaN NaN 2000 2000 2000 2000 2000 NaN NaN 2000 2000 2000 2000 2000 NaN NaN
+given_start 20429
+given_since 20429
+start 20458
+since 20458
+answer 1
+mention 1
 
 case tl_eats_more_unlogged mentioned-5-weeks-ago
 first_day 20395
@@ -2949,6 +2982,16 @@ start 20455
 since 20458
 answer 1
 mention 1
+
+case tl_eats_more_unlogged calories-below-0
+first_day 20430
+unlogged_kcal 0 0 0 0 0 400 400 0 0 0 0 0 400 400 0 0 0 0 0 400 400 0 0 0 0 0 400 400
+kcal -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+given_start
+given_since
+start 20458
+since 20458
+answer -1
 
 case tl_lean_mass dexa
 first_day 20456

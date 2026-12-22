@@ -10,7 +10,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 import typer
-from answers import ANSWERS, NAN, TODAY, Inputs, Numbers, trend
+from answers import ANSWERS, NAN, TODAY, Inputs, Numbers, tl_follow
 
 from trendline.model import KCAL_PER_KG, Settings
 
@@ -194,7 +194,7 @@ def last_weeks(who: str, days: int | None = None) -> Numbers:
     """
     logged = PEOPLE[who]
     logged = logged | {name: logged[name][:days] for name in ("weight_kg", "kcal")}
-    found = trend(Inputs(logged | SETTINGS))
+    found = tl_follow(Inputs(logged | SETTINGS))
     kept = min(40, len(found["trend_kg"]))
     end = int(found["offset"][0]) + len(found["trend_kg"])
     return {
@@ -602,6 +602,14 @@ def eats_more_cases() -> list[str]:
             "kcal": [2000, 2000, 2000, 2000, 2000, NAN, NAN] * len(weeks),
         }
 
+    def one_day_a_week(place: int) -> Numbers:
+        """Four weeks to yesterday with only this day of each unlogged, from 0 to 6."""
+        return {
+            "first_day": [TODAY - 28],
+            "unlogged_kcal": [400 if n % 7 == place else 0 for n in range(28)],
+            "kcal": [NAN if n % 7 == place else 2000 for n in range(28)],
+        }
+
     def given(start: int) -> Numbers:
         return {"given_start": [TODAY + start], "given_since": [TODAY + start]}
 
@@ -615,7 +623,7 @@ def eats_more_cases() -> list[str]:
     logged = PEOPLE[who]
     real: Numbers = {
         "first_day": [TODAY - 70],
-        "unlogged_kcal": trend(Inputs(logged | SETTINGS))["unlogged_kcal"][-70:],
+        "unlogged_kcal": tl_follow(Inputs(logged | SETTINGS))["unlogged_kcal"][-70:],
         "kcal": logged["kcal"][-70:],
     }
     return several(
@@ -629,10 +637,13 @@ def eats_more_cases() -> list[str]:
             "just-under-300": weekends(400, 400, 299.9, 400),
             "one-week-all-logged": weekends(400, 0, 400, 400),
             "only-three-weeks": weekends(400, 400, 400),
+            "only-yesterday-and-the-same-day-each-week": one_day_a_week(6),
+            "only-7-days-ago-and-the-same-day-each-week": one_day_a_week(0),
             "nothing-logged-last-week": {
                 "kcal": [2000, 2000, 2000, 2000, 2000, NAN, NAN] * 3 + [NAN] * 7
             },
             "mentioned-4-weeks-ago": weekends(*[400] * 8) | given(-28),
+            "mentioned-29-days-ago": weekends(*[400] * 9) | given(-29),
             "mentioned-5-weeks-ago": weekends(*[400] * 9) | given(-35),
             "not-true-last-week": weekends(200, 400, 400, 400, 400) | given(-7),
             "given-again-midweek": weekends(400, 400, 400, 400, 400)
@@ -642,6 +653,7 @@ def eats_more_cases() -> list[str]:
                 "given_since": [TODAY - 3],
             },
         },
+        refused={"calories-below-0": {"kcal": [-1] * 28}},
     )
 
 

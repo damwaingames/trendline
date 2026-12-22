@@ -11,23 +11,49 @@ SAVED = Path(__file__).parent / "cases.txt"
 SCRIPT = Path(__file__).parents[1] / "scripts" / "cases.py"
 
 
+def read(path):
+    """The notes at the top, then each case's inputs and outputs, still as text."""
+    notes, *blocks = path.read_text().rstrip().split("\n\n")
+    cases = {}
+    for block in blocks:
+        title, *lines = block.splitlines()
+        _, function, who = title.split(" ")
+        outputs = next(n for n, line in enumerate(lines) if line[:7] == "answer ") + 1
+        cases[function, who] = lines[:outputs], lines[outputs:]
+    return notes, cases
+
+
+def numbers(lines):
+    return {
+        name: [float(value) for value in values]
+        for name, *values in (line.split(" ") for line in lines)
+    }
+
+
 @pytest.fixture(scope="module")
 def cases():
     """Each case's numbers by name, by its function and who it's about."""
-    cases = {}
-    for block in SAVED.read_text().rstrip().split("\n\n")[1:]:
-        (_, function, who), *lines = (line.split(" ") for line in block.splitlines())
-        cases[function, who] = {
-            name: [float(number) for number in numbers] for name, *numbers in lines
-        }
-    return cases
+    _, cases = read(SAVED)
+    return {
+        case: numbers(inputs + outputs) for case, (inputs, outputs) in cases.items()
+    }
 
 
 def test_saved_cases_are_up_to_date(tmp_path):
     """If this fails and the answers should have changed, run the script again."""
     path = tmp_path / "cases.txt"
     subprocess.run([sys.executable, SCRIPT, path], check=True)
-    assert path.read_text() == SAVED.read_text()
+    (notes, cases), (saved_notes, saved) = read(path), read(SAVED)
+    assert notes == saved_notes
+    assert list(cases) == list(saved)
+    for case, (inputs, outputs) in cases.items():
+        saved_inputs, saved_outputs = saved[case]
+        assert inputs == saved_inputs, case
+        # The tolerance that the notes give: 1e-9 * max(1, the answer's size).
+        assert numbers(outputs) == {
+            name: pytest.approx(values, rel=1e-9, abs=1e-9, nan_ok=True)
+            for name, values in numbers(saved_outputs).items()
+        }, case
 
 
 def test_follow_finds_tdee(cases):
@@ -145,8 +171,5 @@ def test_every_code_appears(cases):
     assert seen("phase") == seen("formula") == {0, 1, 2, 3}
     assert seen("used_method") == {1, 2, 3}
     assert seen("set_aside") == seen("due") == seen("mention") == {0, 1}
-    # That one takes no settings or entries that trendline would refuse.
-    refusing = {function for function, _ in cases} - {"tl_eats_more_unlogged"}
-    assert {name for (name, _), case in cases.items() if case["answer"] == [-1]} == (
-        refusing
-    )
+    refusing = {name for (name, _), case in cases.items() if case["answer"] == [-1]}
+    assert refusing == {function for function, _ in cases}
