@@ -114,6 +114,7 @@ def test_a_swapped_weight_is_questioned_before_how_far_it_is_from_the_trend(
         pytest.param(("weight", "nan"), id="not a number"),
         pytest.param(("weight", "9O.1"), id="typo"),
         pytest.param(("weight", "90.1", "--date", "2999-01-01"), id="future"),
+        pytest.param(("weight", "90.1", "--date", "0226-01-31"), id="mistyped year"),
         pytest.param(("weight", "90.1", "--date", "2026-1-5"), id="short date"),
     ],
 )

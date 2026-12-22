@@ -11,7 +11,7 @@ from textual.widgets import DataTable, Label, OptionList
 
 from trendline.describe import short_date
 from trendline.dialogs import Ask, Form, Pick, field
-from trendline.entries import not_in_future, number, read_date
+from trendline.entries import number, possible_date, read_date
 from trendline.page import DAY, Page, refill
 from trendline.planning import (
     remove_type,
@@ -127,7 +127,7 @@ class PastWeek(Form[ThisWeek]):
         )
 
     def save(self) -> ThisWeek:
-        start = not_in_future(read_date(self.typed("start")))
+        start = possible_date(read_date(self.typed("start")))
         records = self.store.read()
         if gaps := missing_for(records, start):
             raise ValueError(f"Log these first: {', '.join(gaps)}.")

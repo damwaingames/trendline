@@ -229,8 +229,6 @@ def this_week(records: Records, today: dt.date) -> ThisWeek:
 
 def missing_for(records: Records, start: dt.date) -> list[str]:
     """What has to be logged before the week from a past date can be worked out."""
-    if start.toordinal() <= 28:
-        raise ValueError(f"{start} is too early")
     before = [start - dt.timedelta(days=n) for n in range(28, 0, -1)]
     found = [f"food on {day}" for day in before if day not in records.calories]
     if not records.weights.keys() & {start, before[-1]}:

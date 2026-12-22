@@ -48,9 +48,13 @@ def read_date(text: str) -> dt.date:
     raise ValueError(f"Give a date like 2026-01-31, not {text!r}.")
 
 
-def not_in_future(day: dt.date) -> dt.date:
+def possible_date(day: dt.date) -> dt.date:
     if day > dt.date.today():
         raise ValueError(f"{day} is in the future")
+    # The trend is worked out for every day since the first weigh-in, so a mistyped
+    # year like 0226 would take it half a minute.
+    if day.year < 1900:
+        raise ValueError(f"{day} is too long ago. Check the year.")
     return day
 
 
@@ -67,7 +71,7 @@ class Entry(BaseModel):
     keys: ClassVar[tuple[str, ...]] = ("date",)
 
     # A saved one can be from tomorrow, after flying west over the date line, say. So
-    # `not_in_future` is only for dates that are typed or imported.
+    # `possible_date` is only for dates that are typed or imported.
     date: dt.date
 
     @property

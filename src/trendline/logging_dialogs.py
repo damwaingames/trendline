@@ -27,9 +27,9 @@ from trendline.entries import (
     Food,
     Measurements,
     WeighIn,
-    not_in_future,
     number,
     percent_range,
+    possible_date,
     read_date,
 )
 from trendline.page import DAY
@@ -160,7 +160,7 @@ class DatePanel(Vertical):
         if event.input.id != self.date_id:
             return
         try:
-            day = not_in_future(read_date(event.value))
+            day = possible_date(read_date(event.value))
         except ValueError:
             return
         if day != self.day:
@@ -168,7 +168,7 @@ class DatePanel(Vertical):
 
     def changes(self) -> list[Entry]:
         typed = self.query_one(f"#{self.date_id}", Input).value
-        day = not_in_future(read_date(typed))
+        day = possible_date(read_date(typed))
         changed: dict[tuple, Entry] = {}
         for box in self.boxes:
             blank = box.entry(date=day)
