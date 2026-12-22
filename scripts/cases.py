@@ -53,9 +53,10 @@ ABOUT = """\
 # milestone  1 if there's a body fat goal too, even if it can't be worked out yet. The
 #            body fat goal itself always has 0.
 #            Each end of the body fat goal is (lean_kg - lean_share * weight_kg) /
-#            (1 - goal_body_fat / 100 - lean_share). The goal is left out if any end
-#            isn't above 0 and under 700 kg, or if that second part is above 0 for some
-#            ends and below it for others. If no goal is left, the answer is 0.
+#            (1 - goal_body_fat / 100 - lean_share). If the second part is below 0 for
+#            every end, both parts change sign first. The goal is left out unless, for
+#            every end, the first part is above 1e-9 and under 700 times the second.
+#            If no goal is left, the answer is 0.
 #
 # lean_kg and lean_share go through the low reading then the high one, and for each of
 # them, the low end of lean_loss then the high end.
@@ -476,6 +477,12 @@ def goals_cases() -> list[str]:
             "too-little-lean-mass-for-the-share": {"lean_kg": [18] * 4},
             "body-fat-never-changes": {"lean_kg": [72] * 4, "lean_share": [0.8] * 4}
             | {"goal_body_fat": [30, 30]},
+            # The first part should be 0, but rounding leaves 7e-15.
+            "body-fat-never-changes-but-for-rounding": {
+                "goal_body_fat": [42, 42],
+                "lean_kg": [52.2] * 4,
+                "lean_share": [0.58] * 4,
+            },
             "gaining-mostly-lean-weight": {
                 "weight_kg": [60],
                 "lean_kg": [45] * 4,
