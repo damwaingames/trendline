@@ -35,8 +35,10 @@
 #            before. tl_eats_more_unlogged leaves out days with 0, also from averages.
 # milestone  1 if there's a body fat goal too, even if it can't be worked out yet. The
 #            body fat goal itself always has 0.
-#            The body fat goal is left out if any end of it works out as 0 kg or less,
-#            or as 700 kg or more, or can't be worked out at all.
+#            Each end of the body fat goal is (lean_kg - lean_share * weight_kg) /
+#            (1 - goal_body_fat / 100 - lean_share). The goal is left out if any end
+#            isn't above 0 and under 700 kg, or if that second part is above 0 for some
+#            ends and below it for others. If no goal is left, the answer is 0.
 #
 # lean_kg and lean_share go through the low reading then the high one, and for each of
 # them, the low end of lean_loss then the high end.
@@ -3742,6 +3744,55 @@ answer 1
 low_kg 75 88 NaN
 high_kg 75 88 NaN
 milestone 1 1 0
+
+case tl_goals body-fat-never-changes
+weight_kg 90
+goal_weight_kg 75
+goal_bmi 22
+height_cm 200
+goal_body_fat 30 30
+lean_kg 72 72 72 72
+lean_share 0.8 0.8 0.8 0.8
+answer 1
+low_kg 75 88 NaN
+high_kg 75 88 NaN
+milestone 1 1 0
+
+case tl_goals gaining-mostly-lean-weight
+weight_kg 60
+goal_weight_kg 75
+goal_bmi 22
+height_cm 200
+goal_body_fat 20 20
+lean_kg 45 45 45 45
+lean_share 0.9 0.95 0.9 0.95
+answer 1
+low_kg 75 88 80
+high_kg 75 88 90
+milestone 1 1 0
+
+case tl_goals lean-share-on-both-sides-of-the-goal
+weight_kg 60
+goal_weight_kg 75
+goal_bmi 22
+height_cm 200
+goal_body_fat 20 20
+lean_kg 45 45 45 45
+lean_share 0.6 0.95 0.6 0.95
+answer 1
+low_kg 75 88 NaN
+high_kg 75 88 NaN
+milestone 1 1 0
+
+case tl_goals only-a-body-fat-goal-never-reached
+weight_kg 90
+goal_weight_kg NaN
+goal_bmi NaN
+height_cm 200
+goal_body_fat 75 75
+lean_kg 68 68 68 68
+lean_share 0.25 0.25 0.25 0.25
+answer 0
 
 case tl_goals no-body-fat-goal
 weight_kg 90

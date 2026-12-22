@@ -138,8 +138,12 @@ def goals(profile: Profile, lean: LeanMass | None, weight_kg: float) -> list[Goa
             for kg, share in lean.options
             for fat in (low, high)
         ]
+        # Gaining mostly lean weight can make both numbers negative.
+        if all(bottom < 0 for _, bottom in parts):
+            parts = [(-top, -bottom) for top, bottom in parts]
         # Some goals are never reached, such as 75% fat when 25% of any gain is lean.
-        if all(0 < top < MAX_KG * bottom for top, bottom in parts):
+        # Rounding can leave a tiny number where there should be 0.
+        if all(1e-9 < top < MAX_KG * bottom for top, bottom in parts):
             weights = [top / bottom for top, bottom in parts]
             name = f"{ends(low, high)}% body fat"
             found.append(Goal("body fat", name, min(weights), max(weights)))

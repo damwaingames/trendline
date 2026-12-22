@@ -179,8 +179,9 @@ def test_goals_are_shown_as_weights(run, cut):
     [
         pytest.param("75", "25", id="adds up to 100%"),
         pytest.param("76", "25", id="over 100%"),
-        pytest.param("70", "30", id="over 700 kg"),
+        pytest.param("70", "30", id="adds up to 100% but not in floats"),
         pytest.param("70-80", "15-25", id="only part of the range"),
+        pytest.param("20", "70", id="gaining or losing never changes it"),
     ],
 )
 def test_a_body_fat_goal_that_is_never_reached_has_no_weight(
@@ -191,6 +192,12 @@ def test_a_body_fat_goal_that_is_never_reached_has_no_weight(
 
     assert "Goal:" not in result.output
     assert "lean share" in result.output
+
+
+def test_a_body_fat_goal_can_be_reached_by_gaining_mostly_lean_weight(run, cut):
+    run("profile", "--goal-body-fat", "20", "--lean-loss", "95")
+    # 56 kg of fat-free mass and 95% of the 53.33 kg gained is 80% of 133.33 kg.
+    assert shown(run("targets"), "Goal")[0] == 133.3
 
 
 def test_calorie_floor_wins_and_shows_the_rate_it_allows(run, cut):

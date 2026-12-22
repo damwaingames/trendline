@@ -52,8 +52,10 @@ ABOUT = """\
 #            before. tl_eats_more_unlogged leaves out days with 0, also from averages.
 # milestone  1 if there's a body fat goal too, even if it can't be worked out yet. The
 #            body fat goal itself always has 0.
-#            The body fat goal is left out if any end of it works out as 0 kg or less,
-#            or as 700 kg or more, or can't be worked out at all.
+#            Each end of the body fat goal is (lean_kg - lean_share * weight_kg) /
+#            (1 - goal_body_fat / 100 - lean_share). The goal is left out if any end
+#            isn't above 0 and under 700 kg, or if that second part is above 0 for some
+#            ends and below it for others. If no goal is left, the answer is 0.
 #
 # lean_kg and lean_share go through the low reading then the high one, and for each of
 # them, the low end of lean_loss then the high end.
@@ -472,6 +474,24 @@ def goals_cases() -> list[str]:
             "body-fat-goal-just-under-700": {"goal_body_fat": [72.8, 72.8]},
             "body-fat-goal-just-over-700": {"goal_body_fat": [72.9, 72.9]},
             "too-little-lean-mass-for-the-share": {"lean_kg": [18] * 4},
+            "body-fat-never-changes": {"lean_kg": [72] * 4, "lean_share": [0.8] * 4}
+            | {"goal_body_fat": [30, 30]},
+            "gaining-mostly-lean-weight": {
+                "weight_kg": [60],
+                "lean_kg": [45] * 4,
+                "lean_share": [0.9, 0.95, 0.9, 0.95],
+            },
+            "lean-share-on-both-sides-of-the-goal": {
+                "weight_kg": [60],
+                "lean_kg": [45] * 4,
+                "lean_share": [0.6, 0.95, 0.6, 0.95],
+            },
+            "only-a-body-fat-goal-never-reached": {
+                "goal_weight_kg": [NAN],
+                "goal_bmi": [NAN],
+                "goal_body_fat": [75, 75],
+                "lean_share": [0.25] * 4,
+            },
             "no-body-fat-goal": no_body_fat,
             "no-lean-mass-yet": no_lean,
             "no-height": {"height_cm": [NAN]},
