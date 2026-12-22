@@ -738,3 +738,19 @@ def test_home_mentions_eating_more_on_days_not_logged(drive, skips_weekends):
         assert "DAYS YOU DON'T LOG" in report(pilot)
 
     drive(steps)
+
+
+def test_a_full_report_keeps_clear_of_its_scrollbar(drive, skips_weekends, data_dir):
+    with Store(data_dir) as store:
+        store.save_profile(
+            Profile(scale="Bathroom", phase="cutting", rate=0.5, calorie_floor=1500)
+        )
+
+    async def steps(pilot):
+        await pilot.resize_terminal(80, 16)
+        panel = pilot.app.screen.query_one("#report")
+        assert panel.max_scroll_y > 0
+        longest = max(map(len, report(pilot).splitlines()))
+        assert longest <= panel.scrollable_content_region.width
+
+    drive(steps)

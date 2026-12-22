@@ -231,8 +231,7 @@ def missing_days(records: Records, today: dt.date) -> Section:
 
 
 def unlogged_days(found: ThisWeek) -> Section:
-    week = found.week
-    if week is None or not eats_more_unlogged(found.history, week):
+    if not eats_more_unlogged(found):
         return []
     return [
         "DAYS YOU DON'T LOG",
@@ -243,20 +242,29 @@ def unlogged_days(found: ThisWeek) -> Section:
 def read_report(found: ThisWeek) -> list[Section]:
     sections = [
         this_weeks_targets(found),
+        unlogged_days(found),
         food(found),
         rate(found),
         rests(found),
         missing_days(found.records, found.day),
-        unlogged_days(found),
     ]
     return [section for section in sections if section]
 
 
 def fit(sections: list[Section], width: int, height: int) -> str:
-    """The report as text, with gaps between the sections if there's room."""
-    wrapped = [
-        [part for line in section for part in wrap(line, width)] for section in sections
-    ]
-    tall = sum(map(len, wrapped)) + len(wrapped) - 1
-    gap = "\n\n" if tall <= height else "\n"
-    return gap.join("\n".join(section) for section in wrapped)
+    """The report as text, with gaps between the sections if there's room.
+
+    If it's too tall even without them, a column is kept for the scrollbar.
+    """
+
+    def wrapped(width: int) -> list[str]:
+        return [
+            "\n".join(part for line in section for part in wrap(line, width))
+            for section in sections
+        ]
+
+    for gap in ("\n\n", "\n"):
+        text = gap.join(wrapped(width))
+        if text.count("\n") < height:
+            return text
+    return "\n".join(wrapped(max(1, width - 1)))

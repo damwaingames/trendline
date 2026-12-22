@@ -27,7 +27,7 @@ from trendline.records import Records
 from trendline.store import Store
 from trendline.summary import EATS_MORE_UNLOGGED
 from trendline.targets import lean_mass
-from trendline.week import eats_more_unlogged, plan_week
+from trendline.week import eats_more_unlogged, plan_week, week_at
 
 
 def shown(result, label):
@@ -699,36 +699,68 @@ def test_following_the_targets_keeps_to_the_rate_as_tdee_climbs():
     assert 0.92 < fmean(ratios) < 1.08
 
 
-def weeks_mentioned(weights, calories):
-    """The weeks in which eating more on days not logged would come up."""
-    history = estimates(weights, calories)
-    return [
-        n // 7
-        for n in range(63, len(history), 7)
-        if eats_more_unlogged(
-            history, replace(week_of_targets(JAN, 2000, None), now=history[n])
-        )
-    ]
+def weeks_mentioned(weights, calories, first=70):
+    """The weeks whose targets mention eating more on days not logged.
+
+    New targets are given every week from the `first` day, up to day 196.
+    """
+    records = Records(
+        Profile(phase="maintenance"),
+        [WeighIn(date=on, weight_kg=kg) for on, kg in weights.items()],
+        [],
+        [Food(date=on, kcal=kcal) for on, kcal in calories.items()],
+        [],
+        {},
+        {},
+        [],
+    )
+    weeks = []
+    for n in range(first, 197, 7):
+        found = week_at(records, day := JAN + timedelta(days=n), until=day)
+        week = plan_week(records, found.history, day)
+        if eats_more_unlogged(replace(found, offer=week)):
+            weeks.append(n // 7)
+        records.given[day] = week
+    return weeks
 
 
-def test_eating_much_more_on_days_not_logged_comes_up_once_in_a_while():
-    people = [person(seed, 2500, days=196, weekends=2000) for seed in range(8)]
-    weeks = [weeks_mentioned(*each) for each in people]
+@pytest.mark.parametrize("first", [70, 175])
+def test_eating_much_more_on_days_not_logged_comes_up_once_in_a_while(first):
+    """Including for someone who imports months of entries before their first targets."""
+    people = [person(seed, 2500, days=197, weekends=2000) for seed in range(8)]
+    weeks = [weeks_mentioned(*each, first) for each in people]
 
     assert sum(map(bool, weeks)) >= 4
     assert all(later - week > 4 for found in weeks for week, later in pairwise(found))
 
 
+def test_missing_days_but_eating_as_usual_rarely_comes_up():
+    people = [person(seed, 2500, days=197, missed=0.25) for seed in range(8)]
+
+    assert sum(bool(weeks_mentioned(*each)) for each in people) <= 3
+
+
 def test_being_ill_and_not_logging_does_not_come_up():
+    """Three times in 7 weeks, eating 1500 kcal a day more, or moving that much less."""
     for seed in range(8):
-        weights, calories = person(seed, 2500, days=196)
-        # 10 days of eating 1500 kcal more, or moving that much less.
-        for n in range(100, 196):
-            weights[JAN + timedelta(days=n)] += 1500 * min(n - 100, 10) / 7700
-        for n in range(100, 110):
-            del calories[JAN + timedelta(days=n)]
+        weights, calories = person(seed, 2500, days=197)
+        for first in (100, 121, 142):
+            for n in range(first, 197):
+                weights[JAN + timedelta(days=n)] += 1500 * min(n - first, 5) / 7700
+            for n in range(first, first + 5):
+                del calories[JAN + timedelta(days=n)]
 
         assert weeks_mentioned(weights, calories) == []
+
+
+def test_it_does_not_come_up_for_someone_who_stops_logging_food():
+    """They may be ill, even if they still weigh in."""
+    for seed in range(8):
+        weights, calories = person(seed, 2500, days=197, weekends=2000)
+        stopped = JAN + timedelta(days=175)
+        eaten = {on: kcal for on, kcal in calories.items() if on < stopped}
+
+        assert weeks_mentioned(weights, eaten, first=182) == []
 
 
 def test_targets_mentions_eating_more_on_days_not_logged(run, skips_weekends, data_dir):

@@ -198,7 +198,7 @@ def summary(found: ThisWeek, week: Week) -> str:
     per_kg = macro_weight(lean, aims)
     lines = [
         *calories(week, profile.weight_unit),
-        *([EATS_MORE_UNLOGGED] if eats_more_unlogged(found.history, week) else []),
+        *([EATS_MORE_UNLOGGED] if eats_more_unlogged(found) else []),
         *(daily_macros(profile, week, per_kg) if per_kg else []),
         *macro_basis(found, lean, aims),
         *(each_day(profile, week, per_kg) if week.varies else []),

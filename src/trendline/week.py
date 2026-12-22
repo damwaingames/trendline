@@ -32,7 +32,7 @@ from trendline.targets import (
 )
 
 # In kcal a day, on days they don't log.
-MUCH_MORE = 400
+MUCH_MORE = 300
 
 
 def read_trend(
@@ -119,29 +119,32 @@ def break_news(found: ThisWeek) -> OnBreak | BreakPlanned | BreakDue | None:
     return BreakDue(weeks, weeks >= BREAK_OVERDUE) if weeks >= BREAK_DUE else None
 
 
-def eats_more_unlogged(history: list[Estimate], week: Week) -> bool:
-    """Whether they seemed to eat much more on days they didn't log, by that week.
+def eats_more_unlogged(found: ThisWeek) -> bool:
+    """Whether to mention that they seem to eat much more on days they don't log.
 
-    It takes missed days in at least 3 of the last 4 weeks, as one spell of them could
-    be an illness. It isn't true again until 4 weeks have gone by without it.
+    It has to look that way in each of the 4 weeks before the targets were given, as
+    fewer could be an illness or a holiday. They also have to have logged some food in
+    the last one, in case they're ill now.
+    It isn't mentioned if it was already true for targets given in those 4 weeks.
     """
-    more = {then.date: then.unlogged_kcal for then in history if then.unlogged_kcal}
+    more = {day.date: day.unlogged_kcal for day in found.history if day.unlogged_kcal}
 
-    def much_more(end: dt.date) -> bool:
-        weeks = [
-            [
-                more[on]
-                for n in range(1, 8)
-                if (on := end - dt.timedelta(ago + n)) in more
-            ]
-            for ago in (0, 7, 14, 21)
-        ]
-        found = [kcal for week in weeks for kcal in week]
-        return sum(map(bool, weeks)) >= 3 and fmean(found) >= MUCH_MORE
+    def before(day: dt.date, weeks: int) -> list[dt.date]:
+        """The 7 days that ended that many weeks before a day."""
+        return [day - dt.timedelta(weeks * 7 + n) for n in range(1, 8)]
 
-    day = week.now.date
-    return much_more(day) and not any(
-        much_more(day - dt.timedelta(ago)) for ago in (7, 14, 21, 28)
+    def much_more(day: dt.date) -> bool:
+        weeks = [[more[on] for on in before(day, n) if on in more] for n in range(4)]
+        return any(on in found.records.calories for on in before(day, 0)) and all(
+            week and fmean(week) >= MUCH_MORE for week in weeks
+        )
+
+    week = found.week
+    if week is None or not much_more(week.since):
+        return False
+    return not any(
+        0 < (week.start - start).days <= 28 and much_more(given.since)
+        for start, given in found.records.given.items()
     )
 
 
