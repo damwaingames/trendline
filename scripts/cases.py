@@ -52,6 +52,8 @@ ABOUT = """\
 #            before. tl_eats_more_unlogged leaves out days with 0, also from averages.
 # milestone  1 if there's a body fat goal too, even if it can't be worked out yet. The
 #            body fat goal itself always has 0.
+#            The body fat goal is left out if any end of it works out as 0 kg or less,
+#            or as 700 kg or more, or can't be worked out at all.
 #
 # lean_kg and lean_share go through the low reading then the high one, and for each of
 # them, the low end of lean_loss then the high end.
@@ -455,6 +457,21 @@ def goals_cases() -> list[str]:
                 "lean_share": [0.15, 0.25, 0.15, 0.25],
             },
             "already-leaner-than-the-goal": {"goal_body_fat": [30, 35]},
+            "body-fat-goal-never-reached": {
+                "goal_body_fat": [75, 75],
+                "lean_share": [0.25] * 4,
+            },
+            "body-fat-goal-past-that": {
+                "goal_body_fat": [76, 76],
+                "lean_share": [0.25] * 4,
+            },
+            "body-fat-goal-reached-at-one-end": {
+                "goal_body_fat": [70, 80],
+                "lean_share": [0.15, 0.25, 0.15, 0.25],
+            },
+            "body-fat-goal-just-under-700": {"goal_body_fat": [72.8, 72.8]},
+            "body-fat-goal-just-over-700": {"goal_body_fat": [72.9, 72.9]},
+            "too-little-lean-mass-for-the-share": {"lean_kg": [18] * 4},
             "no-body-fat-goal": no_body_fat,
             "no-lean-mass-yet": no_lean,
             "no-height": {"height_cm": [NAN]},

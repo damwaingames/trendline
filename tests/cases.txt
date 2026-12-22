@@ -35,6 +35,8 @@
 #            before. tl_eats_more_unlogged leaves out days with 0, also from averages.
 # milestone  1 if there's a body fat goal too, even if it can't be worked out yet. The
 #            body fat goal itself always has 0.
+#            The body fat goal is left out if any end of it works out as 0 kg or less,
+#            or as 700 kg or more, or can't be worked out at all.
 #
 # lean_kg and lean_share go through the low reading then the high one, and for each of
 # them, the low end of lean_loss then the high end.
@@ -3661,6 +3663,84 @@ lean_share 0.2 0.2 0.2 0.2
 answer 1
 low_kg 75 88 100
 high_kg 75 88 111.111111111
+milestone 1 1 0
+
+case tl_goals body-fat-goal-never-reached
+weight_kg 90
+goal_weight_kg 75
+goal_bmi 22
+height_cm 200
+goal_body_fat 75 75
+lean_kg 68 68 68 68
+lean_share 0.25 0.25 0.25 0.25
+answer 1
+low_kg 75 88 NaN
+high_kg 75 88 NaN
+milestone 1 1 0
+
+case tl_goals body-fat-goal-past-that
+weight_kg 90
+goal_weight_kg 75
+goal_bmi 22
+height_cm 200
+goal_body_fat 76 76
+lean_kg 68 68 68 68
+lean_share 0.25 0.25 0.25 0.25
+answer 1
+low_kg 75 88 NaN
+high_kg 75 88 NaN
+milestone 1 1 0
+
+case tl_goals body-fat-goal-reached-at-one-end
+weight_kg 90
+goal_weight_kg 75
+goal_bmi 22
+height_cm 200
+goal_body_fat 70 80
+lean_kg 68 68 68 68
+lean_share 0.15 0.25 0.15 0.25
+answer 1
+low_kg 75 88 NaN
+high_kg 75 88 NaN
+milestone 1 1 0
+
+case tl_goals body-fat-goal-just-under-700
+weight_kg 90
+goal_weight_kg 75
+goal_bmi 22
+height_cm 200
+goal_body_fat 72.8 72.8
+lean_kg 68 68 68 68
+lean_share 0.2 0.2 0.2 0.2
+answer 1
+low_kg 75 88 694.444444444
+high_kg 75 88 694.444444444
+milestone 1 1 0
+
+case tl_goals body-fat-goal-just-over-700
+weight_kg 90
+goal_weight_kg 75
+goal_bmi 22
+height_cm 200
+goal_body_fat 72.9 72.9
+lean_kg 68 68 68 68
+lean_share 0.2 0.2 0.2 0.2
+answer 1
+low_kg 75 88 NaN
+high_kg 75 88 NaN
+milestone 1 1 0
+
+case tl_goals too-little-lean-mass-for-the-share
+weight_kg 90
+goal_weight_kg 75
+goal_bmi 22
+height_cm 200
+goal_body_fat 20 20
+lean_kg 18 18 18 18
+lean_share 0.2 0.2 0.2 0.2
+answer 1
+low_kg 75 88 NaN
+high_kg 75 88 NaN
 milestone 1 1 0
 
 case tl_goals no-body-fat-goal

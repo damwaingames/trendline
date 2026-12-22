@@ -174,6 +174,25 @@ def test_goals_are_shown_as_weights(run, cut):
     assert shown(result, "Goal")[:2] == [65.5, 73.3]
 
 
+@pytest.mark.parametrize(
+    ("body_fat", "lean_loss"),
+    [
+        pytest.param("75", "25", id="adds up to 100%"),
+        pytest.param("76", "25", id="over 100%"),
+        pytest.param("70", "30", id="over 700 kg"),
+        pytest.param("70-80", "15-25", id="only part of the range"),
+    ],
+)
+def test_a_body_fat_goal_that_is_never_reached_has_no_weight(
+    run, cut, body_fat, lean_loss
+):
+    run("profile", "--goal-body-fat", body_fat, "--lean-loss", lean_loss)
+    result = run("targets")
+
+    assert "Goal:" not in result.output
+    assert "lean share" in result.output
+
+
 def test_calorie_floor_wins_and_shows_the_rate_it_allows(run, cut):
     run("profile", "--calorie-floor", "2100")
     result = run("targets")

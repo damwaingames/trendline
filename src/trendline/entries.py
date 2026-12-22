@@ -68,7 +68,8 @@ def possible_date(day: dt.date) -> dt.date:
 Amount = Annotated[float, Field(ge=0)]
 Percent = Annotated[float, Field(gt=0, lt=100)]
 Length = Annotated[float, Field(gt=0, lt=500)]
-Weight = Annotated[float, Field(gt=0, lt=700)]
+MAX_KG = 700
+Weight = Annotated[float, Field(gt=0, lt=MAX_KG)]
 
 
 class Entry(BaseModel):

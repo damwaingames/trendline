@@ -6,7 +6,8 @@ from itertools import groupby, pairwise
 from typing import Literal, NamedTuple
 lazy from statistics import fmean
 
-from trendline.entries import BodyFat
+from trendline.describe import ends
+from trendline.entries import MAX_KG, BodyFat
 from trendline.estimate import Estimate
 from trendline.profile import WEEKDAYS, Phase, Profile
 lazy from trendline.model import KCAL_PER_KG
@@ -130,14 +131,18 @@ def goals(profile: Profile, lean: LeanMass | None, weight_kg: float) -> list[Goa
         found.append(Goal("bmi", name, kg, kg, then_body_fat))
     if profile.goal_body_fat and lean:
         low, high = profile.goal_body_fat
-        # The weight where what's left of the lean mass is all but the goal's fat.
-        ends = [
-            (kg - share * weight_kg) / (1 - fat / 100 - share)
+        # The weight is where what's left of the lean mass is all but the goal's fat:
+        # the first number divided by the second.
+        parts = [
+            (kg - share * weight_kg, 1 - fat / 100 - share)
             for kg, share in lean.options
             for fat in (low, high)
         ]
-        name = f"{low:g}% body fat" if low == high else f"{low:g}-{high:g}% body fat"
-        found.append(Goal("body fat", name, min(ends), max(ends)))
+        # Some goals are never reached, such as 75% fat when 25% of any gain is lean.
+        if all(0 < top < MAX_KG * bottom for top, bottom in parts):
+            weights = [top / bottom for top, bottom in parts]
+            name = f"{ends(low, high)}% body fat"
+            found.append(Goal("body fat", name, min(weights), max(weights)))
     return found
 
 
