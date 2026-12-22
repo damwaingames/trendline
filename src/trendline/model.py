@@ -93,6 +93,8 @@ def follow(
     smooth_water = 0.0
     # The last weigh-in, if it was set aside.
     held: float | None = None
+    # Days in a row with no food logged.
+    missed = 0
     while True:
         miss, aside = None, False
         if day in weights:
@@ -113,11 +115,15 @@ def follow(
         if day == last:
             return
         kcal, kcal_sd = calories.get(day), 0.0
+        missed = missed + 1 if kcal is None else 0
         if kcal is None:
             lately = (day - dt.timedelta(days=ago) for ago in range(1, 29))
             logged = [calories[then] for then in lately if then in calories]
             kcal = sum(logged) / len(logged) if logged else None
-            kcal_sd = MISSED_DAY_SD if logged else UNKNOWN_DAY_SD
+            # Missed days in a row tend to be off in the same direction, as on a holiday.
+            # With this, n of them are n times as uncertain as one.
+            in_a_row = (2 * missed - 1) ** 0.5
+            kcal_sd = MISSED_DAY_SD * in_a_row if logged else UNKNOWN_DAY_SD
         state, spread = _next_day(state, spread, kcal, kcal_sd, settings)
         day += dt.timedelta(days=1)
 
