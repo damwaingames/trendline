@@ -30,7 +30,7 @@ FOOD_WATER_DAYS = 5
 SET_ASIDE_SD = 7
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class Settings:
     water_fade: float = 0.93
     water_sd: float = 1.0

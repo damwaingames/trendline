@@ -23,8 +23,8 @@ AHEAD = dt.timedelta(days=28)
 NEAR = dt.timedelta(days=3)
 WARM_UP = dt.timedelta(days=14)
 GRID = [
-    Settings(*values)
-    for values in product(
+    Settings(water_fade=fade, water_sd=water, noise_sd=noise, drift_sd=drift)
+    for fade, water, noise, drift in product(
         (0.8, 0.85, 0.9, 0.93, 0.96),
         (0.5, 0.7, 1.0, 1.4, 2.0),
         (0.2, 0.35, 0.5, 0.7),
