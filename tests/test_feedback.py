@@ -7,7 +7,8 @@ import pytest
 from factories import person
 
 from trendline.entries import BodyFat, Food, Measurements, WeighIn
-from trendline.feedback import measure
+from trendline.feedback import NOW, measure
+from trendline.model import estimates
 from trendline.profile import Profile
 from trendline.store import Store
 
@@ -42,6 +43,13 @@ def test_added_up_scores_show_that_scales_are_noisier_than_expected(shared):
             total[name] = total.get(name, 0) + next_weigh_in
 
     assert max(total, key=total.__getitem__) == "noise_sd 0.7"
+
+
+def test_the_settings_in_the_file_are_the_ones_trendline_uses():
+    """A new version of trendline-core could change them."""
+    weights, calories = person(1, 2500, days=60)
+    calories = {on: kcal for on, kcal in calories.items() if on.weekday() < 5}
+    assert estimates(weights, calories, **NOW) == estimates(weights, calories)
 
 
 def test_nothing_private_is_in_the_file(shared):

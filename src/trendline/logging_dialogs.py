@@ -4,6 +4,7 @@ import datetime as dt
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
+from math import inf
 from typing import ClassVar, Literal
 
 from textual.app import ComposeResult
@@ -22,11 +23,13 @@ from trendline.describe import (
 )
 from trendline.dialogs import Ask, Dialog
 from trendline.entries import (
+    MAX_KCAL,
     BodyFat,
     Entry,
     Food,
     Measurements,
     WeighIn,
+    not_over,
     number,
     percent_range,
     possible_date,
@@ -51,13 +54,19 @@ class Box:
     extra: bool = False
 
 
-def amount(title: str, name: str, entry: Callable[..., Entry], per: float = 1) -> Box:
+def amount(
+    title: str,
+    name: str,
+    entry: Callable[..., Entry],
+    per: float = 1,
+    most: float = inf,
+) -> Box:
     def show(found: Entry) -> str:
         value = getattr(found, name)
         return "" if value is None else f"{round(value / per, 2):g}"
 
     def read(text: str) -> dict[str, float | None]:
-        return {name: number(text) * per if text else None}
+        return {name: not_over(title, number(text) * per, most) if text else None}
 
     return Box(name.removesuffix("_kg").removesuffix("_cm"), title, entry, show, read)
 
@@ -271,7 +280,7 @@ def daily_dialog(store: Store, weighed: dt.date, eaten: dt.date) -> EntriesDialo
         body_fat("DEXA fat %", "fat_dexa", "dexa"),
         body_fat("Estimated fat %", "fat_eye", "eye"),
     ]
-    intake = [amount("Calories", "kcal", Food)]
+    intake = [amount("Calories", "kcal", Food, most=MAX_KCAL)]
     intake += [amount(f"{label(name)} (g)", name, Food) for name in NUTRIENTS]
     return EntriesDialog(
         store,

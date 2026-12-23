@@ -59,6 +59,24 @@ def not_too_old(day: dt.date) -> dt.date:
     return day
 
 
+def over(what: str, value: float, most: float) -> str:
+    """What to say about a value that's more than trendline-core can use, if it is."""
+    if value > most:
+        return f"{what}: {value:,.10g} is over the most it can be, {most:,}"
+    return ""
+
+
+def not_over(what: str, value: float, most: float) -> float:
+    """Refuse more than trendline-core can use.
+
+    Like `possible_date`, this is only for what's typed or imported. Anything saved
+    before there was a limit still has to open.
+    """
+    if problem := over(what, value, most):
+        raise ValueError(problem)
+    return value
+
+
 def possible_date(day: dt.date) -> dt.date:
     if day > dt.date.today():
         raise ValueError(f"{day} is in the future")
@@ -66,6 +84,7 @@ def possible_date(day: dt.date) -> dt.date:
 
 
 Amount = Annotated[float, Field(ge=0)]
+MAX_KCAL = 1_000_000
 Percent = Annotated[float, Field(gt=0, lt=100)]
 Length = Annotated[float, Field(gt=0, lt=500)]
 MAX_KG = 700

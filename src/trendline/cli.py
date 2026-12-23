@@ -19,12 +19,14 @@ from trendline.describe import (
 )
 from trendline.entries import (
     KINDS,
+    MAX_KCAL,
     BodyFat,
     Entry,
     Food,
     Measurements,
     WeighIn,
     explain,
+    not_over,
     number,
     percent_range,
     possible_date,
@@ -35,6 +37,7 @@ from trendline.planning import (
     known_type,
     remove_type,
     rename_scale,
+    save_settings,
     set_break,
     set_type,
     weekday,
@@ -46,13 +49,13 @@ from trendline.profile import (
     KG_PER,
     Profile,
 )
-from trendline.settings import CHOICES, SETTINGS, change_settings, show_setting
+from trendline.settings import CHOICES, SETTINGS, show_setting
 from trendline.store import NewerData, Store
 from trendline.targets import Week
 lazy from trendline.app import TrendlineApp
 lazy from trendline.checks import questions
 lazy from trendline.feedback import feedback
-lazy from trendline.report import overlaps
+lazy from trendline.report import not_used, overlaps
 lazy from trendline.summary import (
     MOSTLY_GUESS,
     NEEDS_TDEE,
@@ -233,7 +236,8 @@ def log_values(
                 )
         if eaten:
             nutrients = {name: found.get(name) for name in NUTRIENTS}
-            entries.append(Food(date=eaten, kcal=found["kcal"], **nutrients))
+            kcal = not_over("Calories", found["kcal"], MAX_KCAL)
+            entries.append(Food(date=eaten, kcal=kcal, **nutrients))
         if weighed and eaten and found["kcal"] < found["weight"]:
             typer.confirm(
                 f"That's a weight of {found['weight']:g} {profile.weight_unit} and "
@@ -436,7 +440,7 @@ def edit_profile(
         typed["scale_body_fat"] = "on" if scale_body_fat else "off"
     with input_errors(), Store(ctx.obj) as store:
         if typed:
-            store.save_profile(change_settings(store.profile(), typed))
+            save_settings(store, store.profile(), typed)
         profile = store.profile()
     for name, title in SETTINGS.items():
         typer.echo(f"{title}: {show_setting(profile, name) or 'not set'}")
@@ -497,13 +501,15 @@ def show_trend(ctx: typer.Context) -> None:
         typer.echo(
             f"Trend weight on {now.date}: {now.weight_kg / KG_PER[unit]:.1f} {unit}"
         )
-        if not has_tdee:
+        if has_tdee:
+            low, high = now.tdee_range
+            typer.echo(f"TDEE: {now.tdee:.0f} kcal ({low:.0f} to {high:.0f})")
+            if now.mostly_guess:
+                typer.echo(MOSTLY_GUESS)
+        else:
             typer.echo(NEEDS_TDEE)
-            return
-        low, high = now.tdee_range
-        typer.echo(f"TDEE: {now.tdee:.0f} kcal ({low:.0f} to {high:.0f})")
-        if now.mostly_guess:
-            typer.echo(MOSTLY_GUESS)
+        for line in not_used(records):
+            typer.echo(line)
 
 
 @breaks.command("add")
@@ -656,13 +662,13 @@ def show_targets(
         found = past_week(records, today) if start else this_week(records, today)
         week = found.week
         if week is None or found.needs:
-            typer.echo(needed(found), err=True)
+            typer.echo("\n".join([needed(found), *not_used(records)]), err=True)
             raise typer.Exit(1)
         if found.offer:
             if start:
                 confirm_replacing(week, records.given)
             store.save_target(week)
-    typer.echo(summary(found, week))
+    typer.echo("\n".join([summary(found, week), *not_used(records)]))
 
 
 @app.command("import")

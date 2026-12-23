@@ -186,6 +186,18 @@ def test_a_scale_that_never_moves_barely_moved():
     assert found.verdict == "barely"
 
 
+def test_the_estimate_works_back_from_a_dexa_after_the_scales_readings():
+    readings = [
+        *(scale_reading(n, 40) for n in range(101)),
+        reading(100, "dexa", 40, 40),
+    ]
+    (found,) = compare_scales(
+        Profile(lean_loss=(20, 20)), steady_loss(), readings, readings[-1]
+    )
+    # 54 kg of lean mass at 90 kg, so it was 56 at 100.
+    assert found.estimate == pytest.approx((43.9, 40.1, -3.8), abs=0.1)
+
+
 def test_a_scale_renamed_after_a_reset_starts_a_new_section():
     old = [scale_reading(n, 45 - 0.042 * n, "Gym") for n in range(50)]
     new = [scale_reading(n, 33 + (n - 50) * 0.03, "Gym, reset") for n in range(50, 101)]

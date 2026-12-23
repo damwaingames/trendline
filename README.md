@@ -74,7 +74,7 @@ For the most accurate TDEE, log your food every day. If you miss a day, trendlin
 
 If it looks like you eat a lot more, or move less, on days you don't log, trendline mentions it with that week's targets, once you've accepted them. Rough figures for those days would make your TDEE more accurate, as long as they aren't usually too low. It has to look that way in each of the last four weeks, so not logging for a week or two because you're ill or away shouldn't bring it up if you usually log every day. Once it has, it won't again for at least four weeks.
 
-If a weigh-in is far from your trend, trendline asks before it saves it, in case it's a typo. It also asks before it saves more than 10,000 kcal for one day. If you save a weigh-in that's very far out, it's set aside: your trend and TDEE don't use it. The Log screen marks it with ×, and the weight graph with ×, or ↑ or ↓ if it's off the top or bottom. If your next weigh-in agrees with it, trendline accepts the new weight and your trend moves to it.
+If a weigh-in is far from your trend, trendline asks before it saves it, in case it's a typo. It also asks before it saves more than 10,000 kcal for one day, and won't save more than 1,000,000. If an older version saved a day over that, it stays in your log, marked with ×, but isn't counted. If you save a weigh-in that's very far out, it's set aside: your trend and TDEE don't use it. The Log screen marks it with ×, and the weight graph with ×, or ↑ or ↓ if it's off the top or bottom. If your next weigh-in agrees with it, trendline accepts the new weight and your trend moves to it.
 
 ## Each week
 
@@ -177,6 +177,8 @@ uv sync
 uv run prek install
 uv run pytest -n auto
 ```
+
+The calculations are in [trendline-core](https://github.com/damwaingames/trendline-core), a C library that uv installs for you. It's ready built for Linux, Mac and Windows on Intel or AMD, and for Linux and Mac on ARM. Anywhere else, installing trendline needs a C compiler.
 
 Set `TRENDLINE_DATA_DIR` to a spare folder when you run your copy, so it doesn't open your real data.
 

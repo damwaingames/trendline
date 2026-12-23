@@ -2,7 +2,7 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
-from trendline.entries import Amount, Length, Percent, Weight, number
+from trendline.entries import MAX_KCAL, Amount, Length, Percent, Weight, number
 from trendline.sizes import (
     GARMENTS,
     BraSystem,
@@ -23,6 +23,12 @@ WEEKDAYS: tuple[Weekday, ...] = ("mon", "tue", "wed", "thu", "fri", "sat", "sun"
 WIDGETS = ("weight", "tdee", "kcal", "protein_g", "fat_g", "carbs_g", "fibre_g")
 KG_PER = {"kg": 1.0, "lb": 0.45359237}
 CM_PER = {"cm": 1.0, "in": 2.54}
+
+# The most that trendline-core can use. Any saved before there were limits can be over.
+MOST = {"rate": 100, "calorie_floor": MAX_KCAL}
+
+# The first guess at TDEE needs all of these.
+FOR_A_GUESS = ("height_cm", "age", "activity", "formula")
 
 HELP = {
     "scale": "Your scale and its mode. A new name here starts a new section in the "

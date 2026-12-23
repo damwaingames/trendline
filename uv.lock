@@ -328,6 +328,7 @@ dependencies = [
     { name = "platformdirs" },
     { name = "pydantic" },
     { name = "textual" },
+    { name = "trendline-core" },
     { name = "typer" },
 ]
 
@@ -346,6 +347,7 @@ requires-dist = [
     { name = "platformdirs", specifier = ">=4" },
     { name = "pydantic", specifier = ">=2" },
     { name = "textual", specifier = ">=8" },
+    { name = "trendline-core", specifier = ">=0.1.0,<0.2" },
     { name = "typer", specifier = ">=0.20" },
 ]
 
@@ -356,6 +358,21 @@ dev = [
     { name = "pytest-xdist" },
     { name = "ruff" },
     { name = "ty" },
+]
+
+[[package]]
+name = "trendline-core"
+version = "0.1.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/2a/e9/d5fbc97374787fed2b0517114223f93d506bd36047cff46cf65a0bbe66d9/trendline_core-0.1.0.tar.gz", hash = "sha256:730d18ff588149195de5b96b482f61baa7c4e80180e93bd41e1cbc26b1a28fcd", size = 37046, upload-time = "2026-12-23T00:27:10.164Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fd/3d/4936f86f51196f28fd692ffc782155ffe60dfc17573df8c7013d3f27ab8a/trendline_core-0.1.0-cp315-abi3-macosx_10_15_x86_64.whl", hash = "sha256:e0eb1bc94212d40e85da3c989f0e4205b988fe1fe031d0cd0ce32b19473594f7", size = 38077, upload-time = "2026-12-23T00:27:01.877Z" },
+    { url = "https://files.pythonhosted.org/packages/ae/99/5c603c73ebb0ba631389ced93f0ebed3d4af687da9916c9d05fdf2a0405e/trendline_core-0.1.0-cp315-abi3-macosx_11_0_arm64.whl", hash = "sha256:8a73afe5466eddd3b5163e528da1247c5232bb14fee381f1bc9e13de046b309e", size = 37146, upload-time = "2026-12-23T00:27:02.955Z" },
+    { url = "https://files.pythonhosted.org/packages/59/b3/337a5050b2f6eb7c6ae561204cf44dad6a8ecfd3939f303f682c5f93e722/trendline_core-0.1.0-cp315-abi3-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl", hash = "sha256:7d3d4d870f6bbb651f5f4ba47f3d6c5314e597fb1a808cab48b7b3671e176213", size = 97080, upload-time = "2026-12-23T00:27:04.086Z" },
+    { url = "https://files.pythonhosted.org/packages/16/13/8d48ba88dc116cee40e59b778494331450edaf05652808d67d1871a407db/trendline_core-0.1.0-cp315-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:3fa1b465a1be234b1e48718d55e0a897a1f699cf5b5aab03389be245983a6509", size = 95116, upload-time = "2026-12-23T00:27:05.29Z" },
+    { url = "https://files.pythonhosted.org/packages/bb/bc/2135046a312d4c334e63b9132c701276abd4eae39ca1b4447c0cbd498a03/trendline_core-0.1.0-cp315-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:ae517845d9952c534f29b72b3f943b55e754ec1608955e29d6f2dd4c229c8c62", size = 97574, upload-time = "2026-12-23T00:27:06.446Z" },
+    { url = "https://files.pythonhosted.org/packages/6f/15/358c25d04eb027f521b3c2ad567587c26becdc7ecc8290917cb2f5280b5e/trendline_core-0.1.0-cp315-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:22546b363927f998af2b249b464bcb6a13cbd5f75d4e24bf69ad6a4a94de1f3d", size = 100731, upload-time = "2026-12-23T00:27:07.67Z" },
+    { url = "https://files.pythonhosted.org/packages/b0/b8/06cfc3b7faaae678bd57bd873d2671c6d75e4999c705dfd5cf912397dece/trendline_core-0.1.0-cp315-abi3-win_amd64.whl", hash = "sha256:f2febf39a33bb2c57c2d57bfec0d97f40df0013f1c652b7f7b375030ae2b232f", size = 40890, upload-time = "2026-12-23T00:27:08.856Z" },
 ]
 
 [[package]]

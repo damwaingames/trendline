@@ -2,11 +2,11 @@
 
 import datetime as dt
 
-from trendline.entries import BodyFat, Entry, Food, Measurements, WeighIn
+from trendline.entries import MAX_KCAL, BodyFat, Entry, Food, Measurements, WeighIn
 from trendline.profile import CM_PER, KG_PER, Profile
 
-# Mark a weigh-in that the trend set aside, in the log and on graphs. On a graph,
-# an arrow means it's past the top or bottom.
+# Mark a weigh-in that the trend set aside, in the log and on graphs, and calories that
+# aren't counted in the log. On a graph, an arrow means it's past the top or bottom.
 ASIDE, ABOVE, BELOW = "×", "↑", "↓"
 NUTRIENTS = [name for name in Food.model_fields if name.endswith("_g")]
 SOURCES = {"dexa": "DEXA", "eye": "estimate", "scale": "scale"}
@@ -52,7 +52,7 @@ def describe_day(
 ) -> list[str]:
     """A day's weight, food, whether it has measurements, and body fat, kept short.
 
-    A weight that the trend set aside is marked.
+    A weight that the trend set aside is marked, and so are calories over the limit.
     """
     sources = SOURCES | {"eye": "est"}
     weight, fat, food, measured = "", [], [], ""
@@ -68,7 +68,8 @@ def describe_day(
                 amounts = {"kcal": ""} | SHORT
                 for name, unit in amounts.items():
                     if (value := getattr(entry, name)) is not None:
-                        food.append(f"{value:.0f}{unit}")
+                        far = name == "kcal" and value > MAX_KCAL
+                        food.append(f"{value:.0f}{unit}{ASIDE if far else ''}")
             case Measurements():
                 measured = "✓"
     return [weight, " ".join(food), measured, " ".join(fat)]

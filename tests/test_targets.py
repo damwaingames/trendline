@@ -21,12 +21,11 @@ from factories import (
 )
 
 from trendline.entries import BodyFat, Food, WeighIn
-from trendline.model import estimates
+from trendline.model import estimates, lean_mass
 from trendline.profile import Profile
 from trendline.records import Records
 from trendline.store import Store
 from trendline.summary import EATS_MORE_UNLOGGED
-from trendline.targets import lean_mass
 from trendline.week import eats_more_unlogged, plan_week, week_at
 
 
@@ -530,6 +529,35 @@ def test_day_type_names_ignore_capitals(run, boxing):
     assert shown(run("targets"), "Carbs") == [308]
 
 
+@pytest.mark.parametrize("later", [None, -1], ids=["only week", "another tomorrow"])
+def test_changing_the_rate_midweek_redoes_the_week_from_its_start(
+    run, cut, data_dir, later
+):
+    """The days that have gone keep the calories and the type they had."""
+    start = days_ago(3)
+    run("days", "set", "boxing", "300", f"{days_ago(2):%a}")
+    with Store(data_dir) as store:
+        accept(store, start)
+        if later:
+            save_week(store, days_ago(later), 1900, "cutting")
+        old = store.targets()[start]
+    run("days", "set", "boxing", "300", f"{days_ago(1):%a}")
+    run("profile", "--rate", "0.4")
+
+    # 0.4% of 80 kg is 352 kcal a day under 2376.75.
+    assert shown(run("targets"), "Calories") == [2025]
+
+    with Store(data_dir) as store:
+        weeks = store.targets()
+    # It lasts all seven days, so it replaces one that starts tomorrow.
+    assert list(weeks) == [start]
+    new = weeks[start]
+    assert (new.since, new.rate) == (date.today(), 0.4)
+    assert [day.type for day in old.days[:3]] == ["", "boxing", ""]
+    assert new.days[:3] == old.days[:3]
+    assert new.days[3:] != old.days[3:]
+
+
 def test_new_weigh_ins_and_food_leave_the_weeks_targets_alone(run, cut, save):
     save(
         *(WeighIn(date=days_ago(n), weight_kg=80 + n / 10) for n in range(1, 30)),
@@ -665,7 +693,7 @@ def test_a_cut_that_is_much_too_fast_gets_more_calories(rate, last, expected, re
     }
 
     records = Records(profile, [], [], food, [], given, {}, [])
-    week = plan_week(records, history, today)
+    week = plan_week(records, history, today, today)
     assert (week.kcal, week.limit) == (expected, reason)
 
 
@@ -680,7 +708,7 @@ def test_losing_water_in_a_new_cut_is_not_called_losing_too_fast():
         food = [Food(date=day, kcal=calories[day]) for day in weights if day < today]
         records = Records(profile, [], [], food, [], {}, {}, [])
         history = estimates(weights, records.calories, guess=2500)
-        told += plan_week(records, history, today).limit == "too fast"
+        told += plan_week(records, history, today, today).limit == "too fast"
     assert told < 16
 
 
@@ -743,7 +771,7 @@ def weeks_mentioned(weights, calories, first=70):
     weeks = []
     for n in range(first, 197, 7):
         found = week_at(records, day := JAN + timedelta(days=n), until=day)
-        week = plan_week(records, found.history, day)
+        week = plan_week(records, found.history, day, day)
         if eats_more_unlogged(replace(found, offer=week)):
             weeks.append(n // 7)
         records.given[day] = week
@@ -795,3 +823,34 @@ def test_targets_mentions_eating_more_on_days_not_logged(run, skips_weekends, da
     with Store(data_dir) as store:
         store.save(*(Food(date=on, kcal=3500) for on in skips_weekends))
     assert EATS_MORE_UNLOGGED not in run("targets").output
+
+
+@pytest.mark.parametrize(
+    ("start", "redone", "mentioned"),
+    [
+        pytest.param(3, 0, True, id="not at the start of the week, but now"),
+        pytest.param(10, None, True, id="not at the start of last week"),
+        pytest.param(10, 7, False, id="already did when last week was redone"),
+    ],
+)
+def test_eating_more_unlogged_goes_by_the_day_targets_were_given(
+    run, skips_weekends, data_dir, start, redone, mentioned
+):
+    """They log no food for the week before a target, so it isn't mentioned then.
+
+    They log it again from that day on, but last weighed in the day before the latest of those.
+    """
+    gap = {days_ago(start + n) for n in range(1, 8)}
+    with Store(data_dir) as store:
+        store.save(
+            removing=[
+                *(food for food in store.all(Food) if food.date in gap),
+                *(day for day in store.all(WeighIn) if day.date > days_ago(4)),
+            ]
+        )
+        accept(store, days_ago(start))
+        run("profile", "--calorie-floor", "1500")
+        if redone:
+            accept(store, days_ago(redone))
+
+    assert (EATS_MORE_UNLOGGED in run("targets").output) == mentioned

@@ -1,7 +1,7 @@
 """Compare the TDEE model with an 84-day regression on someone's own history.
 
 The settings in GRID are tuned on the first half, by how well they predict each next
-weigh-in. The rest keep their defaults.
+weigh-in. The rest are the usual ones.
 Everything is judged on the second half, by forecasting weight 28 days ahead.
 
     uv run python scripts/backtest.py FOLDER_WITH_TRENDLINE_DB
@@ -18,18 +18,19 @@ import typer
 from trendline.feedback import (
     AHEAD,
     NEAR,
+    NOW,
     Days,
     between,
     forecast_miss,
     likelihood,
     near,
 )
-from trendline.model import KCAL_PER_KG, Settings, estimates, follow
+from trendline.model import KCAL_PER_KG, estimates, follow
 from trendline.store import Store
 
 WARM_UP = dt.timedelta(days=14)
 GRID = [
-    Settings(water_fade=fade, water_sd=water, noise_sd=noise, drift_sd=drift)
+    {"water_fade": fade, "water_sd": water, "noise_sd": noise, "drift_sd": drift}
     for fade, water, noise, drift in product(
         (0.8, 0.85, 0.9, 0.93, 0.96),
         (0.5, 0.7, 1.0, 1.4, 2.0),
@@ -77,12 +78,12 @@ def main(folder: Path) -> None:
     )
     ready = min(calories) + WARM_UP
 
-    def score(settings: Settings) -> float:
-        return likelihood(follow(*tuning, None, settings), ready)
+    def score(settings: dict[str, float]) -> float:
+        return likelihood(follow(*tuning, **NOW | settings), ready)
 
     tuned = max(GRID, key=score)
     typer.echo(f"Tuned on {min(calories)} to {split}: {tuned}")
-    for name, settings in (("current", Settings()), ("tuned", tuned)):
+    for name, settings in (("current", {}), ("tuned", tuned)):
         typer.echo(f"  {name} likelihood {score(settings):.3f}")
 
     # Scoring a date uses weigh-ins around it, so stay clear of the tuning half.
@@ -96,10 +97,9 @@ def main(folder: Path) -> None:
         and between(calories, day, day + AHEAD)
     ]
     typer.echo(f"Judged on {len(starts)} overlapping forecasts from {first} on")
-    for name, settings in (("current settings", Settings()), ("tuned settings", tuned)):
+    for name, settings in (("current settings", {}), ("tuned settings", tuned)):
         found = {
-            day.date: day.tdee
-            for day in estimates(weights, calories, settings=settings)
+            day.date: day.tdee for day in estimates(weights, calories, **NOW | settings)
         }
         judge(name, found.__getitem__, starts, weights, calories)
     judge(
