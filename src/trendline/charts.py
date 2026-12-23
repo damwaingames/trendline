@@ -184,6 +184,8 @@ def food_summary(graph: Bars) -> str:
 class Chart(Widget):
     """One stat's chart, as large as there's room for."""
 
+    # Otherwise it's drawn again as the mouse moves, to highlight links it doesn't have.
+    auto_links = reactive(False)
     stat = reactive(Stat(""))
     breaks: reactive[Sequence[Break]] = reactive(())
 
