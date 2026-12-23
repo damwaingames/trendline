@@ -110,6 +110,8 @@ def fit_heading(title: str, value: str, across: str, width: int) -> str:
 class Tile(Widget, can_focus=True):
     """One stat in a box, with a heavier edge while it's selected."""
 
+    # Otherwise it's drawn again as the mouse moves, to highlight links it doesn't have.
+    auto_links = reactive(False)
     stat = reactive(Stat(""))
 
     def render(self) -> Content:

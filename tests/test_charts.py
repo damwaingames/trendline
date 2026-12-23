@@ -5,8 +5,9 @@ import pytest
 from factories import days_ago, save_week
 from textual.widgets import Input
 
-from trendline.charts import BAND
+from trendline.charts import BAND, Chart
 from trendline.entries import Food, Measurements, WeighIn
+from trendline.home import Tile
 from trendline.profile import Profile
 from trendline.store import Store
 from trendline.targets import Break
@@ -208,5 +209,31 @@ def test_every_day_is_a_bar_from_zero_with_a_line_only_where_it_had_a_target(
             if text in "▁━" and column in (*days, days[-4] + apart)
         }
         assert lined == {days[-1] - n * apart for n in range(7)}
+
+    drive(steps)
+
+
+def test_moving_the_mouse_over_a_graph_does_not_draw_it_again(
+    drive, settled, data_dir, monkeypatch
+):
+    """Drawing one is slow enough that keys would have to wait for the mouse."""
+    with Store(data_dir) as store:
+        store.save(*(WeighIn(date=days_ago(n), weight_kg=80 + n) for n in range(60)))
+
+    def draw(self):
+        pytest.fail("It was drawn again")
+
+    async def move_over(pilot, kind):
+        await pilot.pause()
+        with monkeypatch.context() as patch:
+            patch.setattr(kind, "render", draw)
+            for x in (10, 20, 30):
+                await pilot.hover(kind, offset=(x, 5))
+            await pilot.pause()
+
+    async def steps(pilot):
+        await move_over(pilot, Tile)
+        await pilot.press("enter")
+        await move_over(pilot, Chart)
 
     drive(steps)
