@@ -320,10 +320,10 @@ def food(found: ThisWeek, count: int) -> dict[str, Stat]:
     eaten = {entry.date: entry for entry in records.food}
     stats = {}
     for name in ("kcal", *NUTRIENTS):
-        unit = "kcal" if name == "kcal" else "g"
-        values = [getattr(eaten.get(day), name, None) for day in days]
         if name == "kcal":
-            values = [records.calories.get(day) for day in days]
+            unit, values = "kcal", [records.calories.get(day) for day in days]
+        else:
+            unit, values = "g", [getattr(eaten.get(day), name, None) for day in days]
         logged = [value for value in values if value is not None]
         note = ""
         if target := now.get(name):

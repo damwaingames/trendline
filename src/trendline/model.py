@@ -235,10 +235,9 @@ def plan_week(
     records: Records,
     history: list[Estimate],
     today: dt.date,
-    start: dt.date | None = None,
+    start: dt.date,
 ) -> Week:
-    """The targets for the week from `start`, or from today without one."""
-    start = start or today
+    """The targets for the week from `start`."""
     profile, _ = phase_on(records, today)
     given = _usable(records.given)
     old = given[start].days if start in given else []
@@ -376,6 +375,29 @@ def lean_mass(
     if not history:
         return None
     return LeanMasses(profile, history, readings).on(history[-1], today)
+
+
+def lean_between(
+    profile: Profile, reading: BodyFat, then_kg: float, now_kg: float
+) -> float:
+    """Lean mass at one weight, from a DEXA or estimate taken at another."""
+    day = _number(reading.date)
+    found = tl_lean_mass(
+        first_day=day,
+        trend_kg=[then_kg, now_kg],
+        today=day,
+        lean_loss=profile.lean_loss,
+        use_scale=False,
+        scale=0,
+        reading_day=[day],
+        reading_method=[METHODS[reading.method]],
+        reading_scale=[0],
+        reading_low=[_or_nan(reading.low)],
+        reading_high=[_or_nan(reading.high)],
+    )
+    if found is None:
+        raise ValueError("this needs a DEXA or an estimate with a body fat %")
+    return found["middle_kg"]
 
 
 def goals(profile: Profile, lean: LeanMass | None, weight_kg: float) -> list[Goal]:

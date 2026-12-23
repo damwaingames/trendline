@@ -19,7 +19,7 @@ from trendline.describe import LENGTHS, SOURCES, date_of, ends
 from trendline.dialogs import Form, Pick, field
 from trendline.entries import BodyFat, Measurements
 from trendline.estimate import Estimate
-from trendline.model import lean_mass
+from trendline.model import lean_between, lean_mass
 from trendline.page import Page, refill
 from trendline.planning import rename_scale, scale_names
 from trendline.profile import Profile
@@ -96,15 +96,11 @@ def compare_scales(
 
     The estimate follows the weight from `start`, before and after it.
     """
-
-    then = trend_on(history, start.date)._replace(date=start.date)
+    then_kg = trend_on(history, start.date).weight_kg
 
     def estimate(day: dt.date) -> float:
-        # The weight goes from one to the other, whichever was first.
-        now = trend_on(history, day)._replace(date=start.date + dt.timedelta(days=1))
-        lean = lean_mass(profile, [then, now], [start], day)
-        assert lean, "a start always has a reading"
-        return 100 * (1 - lean.kg / now.weight_kg)
+        kg = trend_on(history, day).weight_kg
+        return 100 * (1 - lean_between(profile, start, then_kg, kg) / kg)
 
     scales: dict[str, dict[dt.date, float]] = {}
     for fat in readings:

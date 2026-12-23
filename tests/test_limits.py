@@ -1,7 +1,9 @@
 """What trendline-core can't take: refused when it's typed, but still safe if it's saved."""
 
+from dataclasses import replace
+
 import pytest
-from factories import days_ago, log_loss, person, save_week
+from factories import days_ago, log_loss, person, save_week, week_of_targets
 from textual.widgets import DataTable, Input, Label
 
 from trendline.describe import ASIDE
@@ -125,31 +127,41 @@ def test_a_saved_day_over_a_million_kcal_is_left_out_and_mentioned(
 
 
 @pytest.mark.parametrize(
-    ("setting", "shown", "fix"),
+    ("setting", "given", "shown", "fix"),
     [
-        pytest.param({"rate": 150}, "150", ("profile", "--rate", 0.5), id="rate"),
+        pytest.param({"rate": 150}, 9, "150", ("profile", "--rate", 0.5), id="rate"),
         pytest.param(
             {"calorie_floor": 2_000_000},
+            9,
             "2,000,000",
             ("profile", "--calorie-floor", 1500),
             id="floor",
         ),
         pytest.param(
             {"day_types": {"Gym": 2_000_000}, "usual_week": {"mon": "Gym"}},
+            9,
             "2,000,000",
             ("days", "set", "gym", 200, "mon"),
             id="day type",
         ),
+        pytest.param(
+            {"day_types": {"Gym": 2_000_000}},
+            3,
+            "2,000,000",
+            ("days", "set", "gym", 200),
+            id="day type only on a day that has gone this week",
+        ),
     ],
 )
 def test_a_saved_setting_over_its_limit_says_so_until_it_is_changed(
-    run, drive, data_dir, setting, shown, fix
+    run, drive, data_dir, setting, given, shown, fix
 ):
     usual = Profile(phase="cutting", rate=0.5, calorie_floor=1500)
     with Store(data_dir) as store:
         log_loss(store, end=days_ago(0))
         store.save_profile(usual)
-        save_week(store, days_ago(9), 2000, "cutting")
+        save_week(store, days_ago(given), 2000, "cutting")
+        store.change_day(days_ago(2), "Gym")
         store.save_profile(usual.model_copy(update=setting))
     before = everything(data_dir)
 
@@ -169,6 +181,35 @@ def test_a_saved_setting_over_its_limit_says_so_until_it_is_changed(
 
     assert run(*fix).exit_code == 0
     assert run("targets").exit_code == 0
+
+
+@pytest.mark.parametrize("ago", [3, 9], ids=["this week", "last week"])
+def test_a_saved_week_over_a_billion_kcal_crashes_nothing(run, drive, data_dir, ago):
+    """From a calorie floor saved before there was a limit."""
+    usual = Profile(phase="cutting", rate=0.5, calorie_floor=1500)
+    week = week_of_targets(days_ago(ago), 2000, "cutting", usual)
+    kcal = 2_000_000_000
+    with Store(data_dir) as store:
+        log_loss(store, end=days_ago(0))
+        store.save_profile(usual)
+        store.save_target(
+            replace(
+                week, kcal=kcal, days=[day._replace(kcal=kcal) for day in week.days]
+            )
+        )
+    before = everything(data_dir)
+
+    async def steps(pilot):
+        for page in "23451":
+            await pilot.press(page)
+            await pilot.pause()
+
+    drive(steps)
+    assert everything(data_dir) == before
+
+    result = run("targets")
+    assert result.exit_code == 0, result.output
+    assert everything(data_dir).given.items() > before.given.items()
 
 
 def test_a_first_guess_that_is_too_far_out_is_not_used(run, drive, data_dir):
