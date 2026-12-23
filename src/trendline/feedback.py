@@ -8,13 +8,12 @@ of their weight, comparing the two would give a rough idea of what they weigh.
 import datetime as dt
 import math
 from collections.abc import Collection, Iterable
-from dataclasses import asdict, replace
 from itertools import pairwise
 from statistics import fmean, median
 from typing import NamedTuple
 
 from trendline.estimate import Estimate, set_aside
-from trendline.model import KCAL_PER_KG, Miss, Settings, follow
+from trendline.model import KCAL_PER_KG, Miss, estimates, follow
 from trendline.records import Records
 
 AHEAD = dt.timedelta(days=28)
@@ -25,7 +24,20 @@ WARM_UP = dt.timedelta(days=28)
 STEADY_KCAL = 200
 FEWEST_FORECASTS = 8
 
-NOW = Settings()
+# The model's usual settings.
+NOW = {
+    "water_fade": 0.93,
+    "water_sd": 1.0,
+    "unguessed_water_sd": 1.5,
+    "noise_sd": 0.5,
+    "drift_sd": 10,
+    "first_climb_sd": 1.5,
+    "climb_fade": 0.995,
+    "climb_sd": 0.35,
+    "food_water": 1.5,
+    "food_water_sd": 1.5,
+    "unlogged_sd": 800,
+}
 # Each setting is tried a bit lower and higher than now, with the others left alone.
 TRIED = {
     "water_fade": (0.9, 0.955),
@@ -138,7 +150,7 @@ def measure(weights: Days, calories: Days) -> dict[str, Scores]:
         raise ValueError("Log your weight and food first.")
 
     # Without the formula's first guess, as that depends on their height and age.
-    odd = set_aside([day for day, _ in follow(weights, calories, None, NOW)])
+    odd = set_aside(estimates(weights, calories, **NOW))
     starts = forecast_starts(weights, calories, odd)
     if len(starts) < FEWEST_FORECASTS:
         raise ValueError(
@@ -150,8 +162,8 @@ def measure(weights: Days, calories: Days) -> dict[str, Scores]:
     days = sorted(weights)
     skip = odd | {later for day, later in pairwise(days) if day in odd}
 
-    def scores(settings: Settings) -> Scores:
-        found = list(follow(weights, calories, None, settings))
+    def scores(settings: dict[str, float]) -> Scores:
+        found = follow(weights, calories, **settings)
         history = {day.date: day for day, _ in found}
         misses = [
             forecast_miss(
@@ -166,7 +178,7 @@ def measure(weights: Days, calories: Days) -> dict[str, Scores]:
         )
 
     return {"now": scores(NOW)} | {
-        f"{name} {value}": scores(replace(NOW, **{name: value}))
+        f"{name} {value}": scores(NOW | {name: value})
         for name, values in TRIED.items()
         for value in values
     }
@@ -202,7 +214,7 @@ def feedback(records: Records, version: str) -> str:
             "",
             "# How trendline's model is set up. These aren't about you.",
             "[settings]",
-            *(f"{name} = {value}" for name, value in asdict(NOW).items()),
+            *(f"{name} = {value}" for name, value in NOW.items()),
             "",
             f"{ABOUT_SCORES}[scores]",
             *(

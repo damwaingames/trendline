@@ -6,8 +6,9 @@ from textual.events import DescendantFocus
 from textual.widgets import Input, Label, Select
 
 from trendline.dialogs import Dialog
+from trendline.planning import save_settings
 from trendline.profile import HELP, Profile
-from trendline.settings import CHOICES, SETTINGS, change_settings, show_setting
+from trendline.settings import CHOICES, SETTINGS, show_setting
 from trendline.store import Store
 
 
@@ -52,4 +53,4 @@ class SettingsDialog(Dialog[None]):
             text = "" if value is Select.NULL else str(value).strip()
             if text != show_setting(self.old, name):
                 typed[name] = text
-        self.store.save_profile(change_settings(self.old, typed))
+        save_settings(self.store, self.old, typed)

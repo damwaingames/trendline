@@ -2,37 +2,38 @@
 
 import datetime as dt
 from dataclasses import dataclass, replace
-from statistics import fmean
+from functools import cached_property
+from itertools import zip_longest
 from typing import Literal, NamedTuple
 
-from trendline.entries import BodyFat
+from trendline.entries import MAX_KCAL, BodyFat
 from trendline.estimate import Estimate
-from trendline.model import KCAL_PER_KG, estimates, formula_tdee
-from trendline.profile import Profile
-from trendline.records import Records
+from trendline.model import (
+    LeanMasses,
+    estimates,
+    formula_tdee,
+    goals,
+    mentions_unlogged,
+    plan_week,
+    split,
+    week_due,
+    weeks_cutting,
+)
+from trendline.profile import FOR_A_GUESS, Profile
+from trendline.records import Records, phase_on
+from trendline.settings import over_limits
 from trendline.targets import (
     BREAK_DUE,
     BREAK_OVERDUE,
-    MOST_CHANGE,
     Break,
     Goal,
     LeanMass,
     Week,
-    goals,
-    lean_mass,
     macro_weight,
     missing_settings,
-    pace,
-    rate_used,
-    recent_results,
-    split,
     week_extras,
     week_of,
-    weeks_cutting,
 )
-
-# In kcal a day, on days they don't log.
-MUCH_MORE = 300
 
 
 def read_trend(
@@ -50,13 +51,14 @@ def read_trend(
     return history, guess is not None or bool(records.calories)
 
 
-def phase_on(records: Records, day: dt.date) -> tuple[Profile, Break | None]:
-    """The profile with that day's phase, and the break that's on then or next."""
-    profile = records.profile
-    rest = next((rest for rest in records.breaks if rest.last >= day), None)
-    if rest and rest.first <= day:
-        profile = profile.model_copy(update={"phase": "maintenance"})
-    return profile, rest
+def guess_too_far(records: Records) -> bool:
+    """Whether their settings make a first guess at TDEE that's too far out to use."""
+    profile, weights = records.profile, records.weights
+    return (
+        bool(weights)
+        and all(getattr(profile, name) for name in FOR_A_GUESS)
+        and formula_tdee(profile, weights[min(weights)]) is None
+    )
 
 
 @dataclass(frozen=True)
@@ -69,6 +71,8 @@ class ThisWeek:
     history: list[Estimate]
     has_tdee: bool
     missing: list[str]
+    # What to say about each setting that's over its limit.
+    over: list[str]
     # Body fat, up to that day.
     readings: list[BodyFat]
     # The break that's on now, or the next one.
@@ -78,16 +82,22 @@ class ThisWeek:
     # The week before the one to show, to compare it with.
     before: Week | None = None
 
+    @cached_property
+    def lean_masses(self) -> LeanMasses:
+        return LeanMasses(self.profile, self.history, self.readings)
+
     @property
     def week(self) -> Week | None:
         """The one to show."""
         return self.offer or self.saved
 
     @property
-    def needs(self) -> Literal["settings", "weight", "tdee"] | None:
+    def needs(self) -> Literal["settings", "limits", "weight", "tdee"] | None:
         """What to set or log first, before there can be new targets."""
         if self.missing:
             return "settings"
+        if self.over:
+            return "limits"
         if not self.history:
             return "weight"
         return None if self.has_tdee else "tdee"
@@ -114,100 +124,14 @@ def break_news(found: ThisWeek) -> OnBreak | BreakPlanned | BreakDue | None:
         return OnBreak(rest.last) if rest.first <= today else BreakPlanned(*rest)
     if found.profile.phase != "cutting" or not found.history:
         return None
-    records = found.records
-    weeks = weeks_cutting(found.history, records.breaks, records.given, today)
+    weeks = weeks_cutting(found.records, found.history, today)
     return BreakDue(weeks, weeks >= BREAK_OVERDUE) if weeks >= BREAK_DUE else None
 
 
 def eats_more_unlogged(found: ThisWeek) -> bool:
-    """Whether to mention that they seem to eat much more on days they don't log.
-
-    It has to look that way in each of the 4 weeks before the targets were given, as
-    fewer could be an illness or a holiday. They also have to have logged some food in
-    the last one, in case they're ill now.
-    It isn't mentioned if it was already true for targets given in those 4 weeks.
-    """
-    more = {day.date: day.unlogged_kcal for day in found.history if day.unlogged_kcal}
-
-    def before(day: dt.date, weeks: int) -> list[dt.date]:
-        """The 7 days that ended that many weeks before a day."""
-        return [day - dt.timedelta(weeks * 7 + n) for n in range(1, 8)]
-
-    def much_more(day: dt.date) -> bool:
-        weeks = [[more[on] for on in before(day, n) if on in more] for n in range(4)]
-        return any(on in found.records.calories for on in before(day, 0)) and all(
-            week and fmean(week) >= MUCH_MORE for week in weeks
-        )
-
+    """Whether to mention that they seem to eat much more on days they don't log."""
     week = found.week
-    if week is None or not much_more(week.since):
-        return False
-    return not any(
-        0 < (week.start - start).days <= 28 and much_more(given.since)
-        for start, given in found.records.given.items()
-    )
-
-
-def plan_week(
-    records: Records,
-    history: list[Estimate],
-    today: dt.date,
-    start: dt.date | None = None,
-) -> Week:
-    """This week's calories.
-
-    Without a `start`, today is in the latest week or starts a new one.
-    """
-    profile, _ = phase_on(records, today)
-    given, changed = records.given, records.changed
-
-    def same_phase(week: dt.date) -> bool:
-        return week not in given or given[week].phase == profile.phase
-
-    if start is None:
-        start = max(given, default=today)
-        if (today - start).days >= 7 or not same_phase(start):
-            start = today
-    extra = [extra for _, _, extra in week_extras(profile, start, changed)]
-
-    now = history[-1]
-    wanted = capped = round(now.tdee + pace(profile, now) * KCAL_PER_KG / 7)
-    highest = None
-    before = max((week for week in given if week < start), default=None)
-    if before and same_phase(before):
-        most = MOST_CHANGE * max(1, (start - before).days // 7)
-        last = given[before].kcal
-        highest = last + most
-        capped = min(max(wanted, last - most), highest)
-
-    working, reason = recent_results(profile, history, records.calories, today, highest)
-    # The floor is for the plainest day, so the average has to sit above it.
-    floor = round((profile.calorie_floor or 0) + fmean(extra) - min(extra))
-    if max(capped, working) < floor:
-        kcal, limit, without = floor, "floor", max(capped, working)
-    elif capped < working:
-        kcal, limit, without = working, reason, max(capped, floor)
-    elif capped != wanted:
-        kcal, limit, without = capped, "cap", max(wanted, working, floor)
-    else:
-        kcal, limit, without = wanted, None, wanted
-
-    days = split(profile, start, kcal, changed)
-    if start in given:
-        gone = (today - start).days
-        days[:gone] = given[start].days[:gone]
-    return Week(
-        start,
-        today,
-        kcal,
-        limit,
-        without,
-        days,
-        profile.phase,
-        rate_used(profile),
-        profile.calorie_floor,
-        now,
-    )
+    return bool(week) and mentions_unlogged(found.records, found.history, week)
 
 
 def calories_on(day: dt.date, records: Records) -> int | None:
@@ -219,13 +143,21 @@ def calories_on(day: dt.date, records: Records) -> int | None:
         return given[week].days[(day - week).days].kcal
     ahead = (day - week).days % 7
     start = day - dt.timedelta(days=ahead)
-    return split(records.profile, start, given[week].kcal, records.changed)[ahead].kcal
+    days = split(records.profile, start, given[week].kcal, records.changed)
+    return days[ahead].kcal if days else None
 
 
 def week_at(records: Records, day: dt.date, until: dt.date = dt.date.max) -> ThisWeek:
     """Where things stand on a day, before its targets. The trend stops at `until`."""
     profile, rest = phase_on(records, day)
     history, has_tdee = read_trend(records, until)
+    # Of the week that new targets would start, or the one they'd replace.
+    recent = [start for start in records.given if (day - start).days < 7]
+    extras = {
+        name: extra
+        for start in (day, *recent)
+        for _, name, extra in week_extras(profile, start, records.changed)
+    }
     return ThisWeek(
         day,
         records,
@@ -233,6 +165,7 @@ def week_at(records: Records, day: dt.date, until: dt.date = dt.date.max) -> Thi
         history,
         has_tdee,
         missing_settings(profile),
+        over_limits(profile, extras),
         [fat for fat in records.body_fat if fat.date <= day],
         rest,
     )
@@ -246,12 +179,8 @@ def this_week(records: Records, today: dt.date) -> ThisWeek:
     week = week_of(today, given)
     if week and found.history:
         saved = given[week]
-    if not found.needs and (
-        saved is None
-        or (today - saved.start).days >= 7
-        or outdated(saved, found.profile, records.changed)
-    ):
-        offer = plan_week(records, found.history, today)
+    if not found.needs and (start := week_due(records, today, found.has_tdee)):
+        offer = plan_week(records, found.history, today, start)
     before = saved
     if saved and not offer:
         week = week_of(saved.start - dt.timedelta(days=1), given)
@@ -262,7 +191,12 @@ def this_week(records: Records, today: dt.date) -> ThisWeek:
 def missing_for(records: Records, start: dt.date) -> list[str]:
     """What has to be logged before the week from a past date can be worked out."""
     before = [start - dt.timedelta(days=n) for n in range(28, 0, -1)]
-    found = [f"food on {day}" for day in before if day not in records.calories]
+    too_much = f", as what's there is over {MAX_KCAL:,} kcal"
+    found = [
+        f"food on {day}{too_much if day in records.not_counted else ''}"
+        for day in before
+        if day not in records.calories
+    ]
     if not records.weights.keys() & {start, before[-1]}:
         found.append(f"a weigh-in on {before[-1]} or {start}")
     return found
@@ -276,25 +210,16 @@ def past_week(records: Records, start: dt.date) -> ThisWeek:
     return replace(found, offer=plan_week(records, found.history, start, start))
 
 
-def outdated(week: Week, profile: Profile, changed: dict[dt.date, str]) -> bool:
-    """The phase, rate, floor or day types aren't what they were."""
-    days = split(profile, week.start, week.kcal, changed)
-    ahead = [day.kcal for day in days if day.date >= week.since]
-    settings = profile.phase, rate_used(profile), profile.calorie_floor
-    return (week.phase, week.rate, week.floor) != settings or ahead != [
-        day.kcal for day in week.ahead
-    ]
-
-
-def weight_basis(found: ThisWeek, week: Week) -> tuple[LeanMass | None, list[Goal]]:
+def weight_basis(
+    found: ThisWeek, week: Week, last: dt.date | None = None
+) -> tuple[LeanMass | None, list[Goal]]:
     """Fat-free mass and goals, from the trend weight when the week was given.
 
-    The scale's average is from then too, or up to now if it had no readings yet.
+    The scale's average is from then too, or up to `last` if it had no readings yet.
+    That's today unless it's given, and no reading after it is used.
     """
-    then = [day for day in found.history if day.date < week.now.date] + [week.now]
-    lean = lean_mass(found.profile, then, found.readings, week.since) or lean_mass(
-        found.profile, then, found.readings, found.day
-    )
+    last, on = last or found.day, found.lean_masses.on
+    lean = on(week.now, week.since, last) or on(week.now, last, last)
     return lean, goals(found.profile, lean, week.now.weight_kg)
 
 
@@ -307,10 +232,8 @@ def per_kg_by_week(found: ThisWeek) -> dict[dt.date, float | None]:
         return {}
     given = found.records.given
     starts = sorted(start for start in given if start <= found.day)
-    lasts = [start - dt.timedelta(days=1) for start in starts[1:]] + [found.day]
-    per_kg = {}
-    for start, last in zip(starts, lasts, strict=False):
-        readings = [fat for fat in found.readings if fat.date <= last]
-        then = replace(found, day=last, readings=readings)
-        per_kg[start] = macro_weight(*weight_basis(then, given[start]))
-    return per_kg
+    ends = [start - dt.timedelta(days=1) for start in starts[1:]]
+    return {
+        start: macro_weight(*weight_basis(found, given[start], last))
+        for start, last in zip_longest(starts, ends, fillvalue=found.day)
+    }

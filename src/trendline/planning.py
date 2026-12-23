@@ -1,11 +1,27 @@
-"""Changing day types, breaks and scale names, for the commands and the app."""
+"""Changing settings, day types, breaks and scales, for the commands and the app."""
 
 import datetime as dt
+from dataclasses import replace
 
-from trendline.entries import BodyFat, not_too_old
-from trendline.profile import WEEKDAYS, Profile
+from trendline.entries import MAX_KCAL, BodyFat, not_over, not_too_old
+from trendline.profile import FOR_A_GUESS, WEEKDAYS, Profile
+from trendline.settings import change_settings
 from trendline.store import Store
 from trendline.targets import Break
+lazy from trendline.week import guess_too_far
+
+
+def save_settings(store: Store, old: Profile, typed: dict[str, str]) -> None:
+    """Save what's typed for some of the settings, or say what's wrong with it."""
+    profile = change_settings(old, typed)
+    if typed.keys() & {*FOR_A_GUESS} and guess_too_far(
+        replace(store.read(), profile=profile)
+    ):
+        raise ValueError(
+            "Height, age and activity: together, these make a first guess at your TDEE "
+            f"that's over {MAX_KCAL:,} kcal either way"
+        )
+    store.save_profile(profile)
 
 
 def weekday(text: str) -> str:
@@ -54,6 +70,7 @@ def set_type(store: Store, name: str, extra: float, weekdays: list[str]) -> str:
     name = spelled(old, name.strip())
     if not name:
         raise ValueError("Give it a name.")
+    not_over(f"Extra calories for {name}", extra, MAX_KCAL)
     changes = {
         "day_types": old.day_types | {name: extra},
         "usual_week": without_type(old, name) | dict.fromkeys(weekdays, name),

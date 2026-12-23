@@ -19,14 +19,15 @@ from trendline.describe import LENGTHS, SOURCES, date_of, ends
 from trendline.dialogs import Form, Pick, field
 from trendline.entries import BodyFat, Measurements
 from trendline.estimate import Estimate
+from trendline.model import lean_mass
 from trendline.page import Page, refill
 from trendline.planning import rename_scale, scale_names
 from trendline.profile import Profile
+from trendline.records import phase_on
 from trendline.sizes import GARMENTS, OFF_CHART, Sizes
 from trendline.stats import NO_WEIGHT, TITLES, Measured, read_measured
 from trendline.store import Store
-from trendline.targets import latest_reading, lean_at, weight_on
-from trendline.week import phase_on, read_trend
+from trendline.week import read_trend
 
 # A move, or a difference between two, that's smaller than this doesn't count.
 ENOUGH = 0.5
@@ -79,6 +80,12 @@ class Compared:
         return "less" if abs(scale) < abs(estimate) else "more"
 
 
+def trend_on(history: list[Estimate], day: dt.date) -> Estimate:
+    """That day's, or the nearest there is."""
+    place = (day - history[0].date).days
+    return history[min(max(place, 0), len(history) - 1)]
+
+
 def compare_scales(
     profile: Profile,
     history: list[Estimate],
@@ -90,9 +97,14 @@ def compare_scales(
     The estimate follows the weight from `start`, before and after it.
     """
 
+    then = trend_on(history, start.date)._replace(date=start.date)
+
     def estimate(day: dt.date) -> float:
-        kg = weight_on(history, day)
-        return 100 * (1 - lean_at(profile, history, start, kg).kg / kg)
+        # The weight goes from one to the other, whichever was first.
+        now = trend_on(history, day)._replace(date=start.date + dt.timedelta(days=1))
+        lean = lean_mass(profile, [then, now], [start], day)
+        assert lean, "a start always has a reading"
+        return 100 * (1 - lean.kg / now.weight_kg)
 
     scales: dict[str, dict[dt.date, float]] = {}
     for fat in readings:
@@ -159,13 +171,15 @@ def scale_report(
     profile: Profile, history: list[Estimate], readings: list[BodyFat]
 ) -> str:
     title = "SCALE BODY FAT"
-    start = latest_reading(readings)
     if not history:
         return f"{title}\n{NO_WEIGHT}"
-    if not any(fat.method == "scale" for fat in readings):
+    others = [fat for fat in readings if fat.method != "scale"]
+    if len(others) == len(readings):
         return f"{title}\nLog body fat from a scale to see how it compares."
-    if not start:
+    lean = lean_mass(profile, history, others, history[-1].date)
+    if not lean:
         return f"{title}\nLog a DEXA or an estimate to compare your scale with."
+    start = lean.reading
     basis = f"The estimate starts from the {SOURCES[start.method]}"
     share = f"It assumes {ends(*profile.lean_loss)}% of weight lost is lean."
     lines = [title, f"{basis} on {date_of(start.date)}. {share}"]

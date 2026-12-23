@@ -21,12 +21,11 @@ from factories import (
 )
 
 from trendline.entries import BodyFat, Food, WeighIn
-from trendline.model import estimates
+from trendline.model import estimates, lean_mass
 from trendline.profile import Profile
 from trendline.records import Records
 from trendline.store import Store
 from trendline.summary import EATS_MORE_UNLOGGED
-from trendline.targets import lean_mass
 from trendline.week import eats_more_unlogged, plan_week, week_at
 
 

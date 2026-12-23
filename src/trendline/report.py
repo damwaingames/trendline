@@ -4,14 +4,16 @@ import datetime as dt
 from operator import itemgetter
 from textwrap import wrap
 
-from trendline.describe import SOURCES, ends, wanted
+from trendline.describe import SOURCES, date_of, ends, wanted
+from trendline.entries import MAX_KCAL
+from trendline.model import macros
+from trendline.profile import FOR_A_GUESS
 from trendline.records import Records
 from trendline.targets import (
     MOST_CHANGE,
     Break,
     Week,
     macro_weight,
-    macros,
     week_of,
 )
 from trendline.week import (
@@ -21,12 +23,12 @@ from trendline.week import (
     ThisWeek,
     break_news,
     eats_more_unlogged,
+    guess_too_far,
     weight_basis,
 )
 
 Section = list[str]
 
-FOR_A_GUESS = ("height_cm", "age", "activity", "formula")
 LIMITS = {
     "cap": f"Held to {MOST_CHANGE} a week",
     "results": "Recent loss meets target",
@@ -86,10 +88,15 @@ def needed(found: ThisWeek) -> list[str]:
     match found.needs:
         case "settings":
             return [settings(found.missing), "s to open settings"]
+        case "limits":
+            keys = "s to open settings, 4 for day types"
+            return [*(f"{line}." for line in found.over), keys]
         case "weight":
             return ["Log a weight.", "l to log a day"]
         case "tdee":
             names = [name for name in FOR_A_GUESS if not getattr(found.profile, name)]
+            if not names:
+                return ["Log some food.", "l to log a day"]
             return [settings(names), "Or log some food.", "s to open settings"]
     return []
 
@@ -174,6 +181,24 @@ def past(found: ThisWeek, week: Week) -> str:
     return "\n".join([*lines, *food(found), "", *replaced, "Save it?"])
 
 
+def not_used(records: Records) -> list[str]:
+    """What's saved but too far out to use, and where to look."""
+    lines = []
+    if days := records.not_counted:
+        dates = ", ".join(map(date_of, days[-3:]))
+        more = f" and {len(days) - 3} more days" if len(days) > 3 else ""
+        lines.append(
+            f"The calories on {dates}{more} aren't counted, as they're over "
+            f"{MAX_KCAL:,}."
+        )
+    if guess_too_far(records):
+        lines.append(
+            f"The first guess at your TDEE isn't used, as it's past {MAX_KCAL:,}. "
+            "Check your height, age and activity."
+        )
+    return lines
+
+
 def rate(found: ThisWeek) -> Section:
     """The trend over the last 4 weeks, or for as long as there is."""
     if not found.history:
@@ -240,8 +265,10 @@ def unlogged_days(found: ThisWeek) -> Section:
 
 
 def read_report(found: ThisWeek) -> list[Section]:
+    unused = not_used(found.records)
     sections = [
         this_weeks_targets(found),
+        ["NOT USED", *unused] if unused else [],
         unlogged_days(found),
         food(found),
         rate(found),

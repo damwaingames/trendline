@@ -17,7 +17,7 @@ from trendline.describe import (
     short_date,
 )
 from trendline.dialogs import Ask, Form, FormInput, Pick
-from trendline.entries import Entry, possible_date, read_date
+from trendline.entries import MAX_KCAL, Entry, possible_date, read_date
 from trendline.estimate import set_aside
 from trendline.logging_dialogs import daily_dialog, measurements_dialog
 from trendline.page import DAY, Page, months_away
@@ -99,7 +99,7 @@ class Log(Page):
     def contents(self) -> ComposeResult:
         yield DataTable(cursor_type="row")
         yield Label("Nothing logged yet. Press L to log a day.", classes="empty")
-        yield Label(f"{ASIDE} set aside, too far from the trend", id="set_aside")
+        yield Label(id="set_aside")
 
     def on_screen_resume(self) -> None:
         self.reload(self.day)
@@ -124,7 +124,12 @@ class Log(Page):
             table.add_row(f"{then:%a} {then}", *map(Text, cells))
         self.select(day)
         self.query_one(".empty").display = not self.logged
-        self.query_one("#set_aside").display = bool(aside)
+        reasons = ["too far from the trend"] if aside else []
+        if records.not_counted:
+            reasons.append(f"over {MAX_KCAL:,} kcal")
+        key = self.query_one("#set_aside", Label)
+        key.update(f"{ASIDE} set aside, {' or '.join(reasons)}")
+        key.display = bool(reasons)
 
     @property
     def day(self) -> dt.date:

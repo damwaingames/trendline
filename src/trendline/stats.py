@@ -22,9 +22,10 @@ from trendline.graph import (
     share_bars,
     spread,
 )
+from trendline.model import LeanMasses, lean_mass, macros
 from trendline.profile import CM_PER, KG_PER, Profile
 from trendline.records import Records
-from trendline.targets import LeanMass, lean_mass, macros, week_of
+from trendline.targets import week_of
 from trendline.week import ThisWeek, calories_on, per_kg_by_week
 
 NO_WEIGHT = "Log a weight to see this."
@@ -164,10 +165,7 @@ def body_fat(
         # Leave out days before the first DEXA or estimate.
         readings = [reading for reading in readings if reading.method != "scale"]
 
-    def on(place: int) -> LeanMass | None:
-        day = history[place].date
-        known = [reading for reading in readings if reading.date <= day]
-        return lean_mass(profile, history[: place + 1], known, day)
+    masses = LeanMasses(profile, history, readings)
 
     def share(kg: float, weight_kg: float) -> float:
         return 100 * (1 - kg / weight_kg)
@@ -184,9 +182,9 @@ def body_fat(
     if now.date < days[0]:
         return Stat(title, value, notes, needs=last_weighed(now))
     found = {
-        history[place].date: share(then.kg, history[place].weight_kg)
-        for place in range(max(0, len(history) - len(days)), len(history))
-        if (then := on(place))
+        day.date: share(then.kg, day.weight_kg)
+        for day in history[-len(days) :]
+        if (then := masses.on(day, day.date, day.date))
     }
     if not found:
         return Stat(title, value, notes, needs="Weigh in again for a graph.")
@@ -324,6 +322,8 @@ def food(found: ThisWeek, count: int) -> dict[str, Stat]:
     for name in ("kcal", *NUTRIENTS):
         unit = "kcal" if name == "kcal" else "g"
         values = [getattr(eaten.get(day), name, None) for day in days]
+        if name == "kcal":
+            values = [records.calories.get(day) for day in days]
         logged = [value for value in values if value is not None]
         note = ""
         if target := now.get(name):

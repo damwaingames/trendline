@@ -1,7 +1,7 @@
 """What `trendline targets` prints: a week's targets, explained in full."""
 
 from trendline.describe import ends, source, wanted
-from trendline.model import KCAL_PER_KG
+from trendline.model import KCAL_PER_KG, macros
 from trendline.profile import KG_PER, Profile, WeightUnit
 from trendline.targets import (
     BREAK_OVERDUE,
@@ -10,7 +10,6 @@ from trendline.targets import (
     LeanMass,
     Week,
     macro_weight,
-    macros,
 )
 from trendline.week import (
     BreakDue,
@@ -40,6 +39,13 @@ def needed(found: ThisWeek) -> str:
         case "settings":
             options = ", ".join(f"--{name.replace('_', '-')}" for name in found.missing)
             return f"Set these first with trendline profile: {options}"
+        case "limits":
+            return "\n".join(
+                [
+                    "Change this first, with trendline profile or trendline days set:",
+                    *found.over,
+                ]
+            )
         case "weight":
             return NEEDS_WEIGHT
         case "tdee":
@@ -180,9 +186,14 @@ def goal_weights(
 ) -> list[str]:
     unit = profile.weight_unit
     kg = KG_PER[unit]
+    names = {
+        "weight": "weight",
+        "bmi": f"BMI {profile.goal_bmi or 0:g}",
+        "body fat": f"{ends(*profile.goal_body_fat or (0, 0))}% body fat",
+    }
     lines = [
         f"{'Milestone' if goal.milestone else 'Goal'}: "
-        f"{span(goal.low / kg, goal.high / kg, 1)} {unit} ({goal.name})"
+        f"{span(goal.low / kg, goal.high / kg, 1)} {unit} ({names[goal.kind]})"
         for goal in aims
     ]
     if profile.goal_bmi and not profile.height_cm:

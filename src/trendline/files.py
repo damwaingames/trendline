@@ -12,12 +12,14 @@ lazy from openpyxl import load_workbook
 lazy from openpyxl.utils.exceptions import InvalidFileException
 
 from trendline.entries import (
+    MAX_KCAL,
     BodyFat,
     Entry,
     Food,
     Measurements,
     WeighIn,
     explain,
+    not_over,
     number,
     percent_range,
     possible_date,
@@ -236,6 +238,8 @@ def _entries(
         for name, (cell, factor) in values.items()
         if name in AMOUNTS
     }
+    if "kcal" in amounts:
+        not_over("Calories", amounts["kcal"], MAX_KCAL)
     for kind in DAILY:
         given = {name: amounts[name] for name in kind.model_fields if name in amounts}
         if given:

@@ -7,9 +7,10 @@ from openpyxl import Workbook
 
 from trendline.entries import BodyFat, Food, Measurements, WeighIn
 from trendline.estimate import Estimate
+from trendline.model import split
 from trendline.profile import Profile
 from trendline.records import Records
-from trendline.targets import Week, rate_used, split
+from trendline.targets import Week, rate_used
 from trendline.week import calories_on, this_week
 
 
@@ -92,7 +93,7 @@ def person(
         on = date(2026, 1, 1) + timedelta(days=number)
         burned = tdee + falls * (days - 1 - number)
         resting = rest and 90 <= number < 104
-        kcal = chance.gauss(burned if resting else burned - under, 250)
+        kcal = max(0, chance.gauss(burned if resting else burned - under, 250))
         unlogged = weekends * (number >= 56 and on.weekday() >= 5)
         kcal += unlogged
         held += (1.5 * unlogged / 1000 - held) / 5
